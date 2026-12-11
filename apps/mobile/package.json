@@ -13,7 +13,6 @@
     "ios": "expo run:ios",
     "lint": "expo lint --fix",
     "lint:check": "expo lint",
-    "reset-project": "node ./scripts/reset-project.js",
     "start": "expo start",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
