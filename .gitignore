@@ -1,0 +1,38 @@
+# dependencies
+node_modules/
+
+# env and secrets (only .env.example files are committed)
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.keystore
+*.jks
+*.p8
+*.p12
+*.pem
+*.key
+credentials.json
+google-services.json
+service-account*.json
+
+# build output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+*.apk
+*.aab
+
+# generated native folders (expo prebuild)
+apps/mobile/android/
+apps/mobile/ios/
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
