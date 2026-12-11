@@ -1,0 +1,31 @@
+export type LogFields = Record<string, unknown>;
+
+export interface Logger {
+  info(msg: string, fields?: LogFields): void;
+  warn(msg: string, fields?: LogFields): void;
+  error(msg: string, fields?: LogFields): void;
+}
+
+function write(level: string, msg: string, fields?: LogFields): void {
+  const line = JSON.stringify({ level, time: new Date().toISOString(), msg, ...fields });
+  if (level === 'error') console.error(line);
+  else console.log(line);
+}
+
+/** JSON-lines logger (Railway parses one JSON object per line). */
+export const consoleLogger: Logger = {
+  info: (msg, fields) => write('info', msg, fields),
+  warn: (msg, fields) => write('warn', msg, fields),
+  error: (msg, fields) => write('error', msg, fields),
+};
+
+export const silentLogger: Logger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+export function errorFields(err: unknown): LogFields {
+  if (err instanceof Error) return { error: err.message, name: err.name, stack: err.stack };
+  return { error: String(err) };
+}
