@@ -28,12 +28,13 @@ export async function seedUser(db: Db, u: SeedUser): Promise<string> {
 }
 
 let n = 0;
-export async function seedBuy(db: Db, wallet: string, mint: string, ts: number): Promise<void> {
-  await db.query('INSERT INTO trades (tx_hash, wallet, token_mint, volume_usd, block_ts) VALUES ($1, $2, $3, 10, $4)', [
+export async function seedBuy(db: Db, wallet: string, mint: string, ts: number, amount: number | null = null): Promise<void> {
+  await db.query('INSERT INTO trades (tx_hash, wallet, token_mint, volume_usd, block_ts, amount) VALUES ($1, $2, $3, 10, $4, $5)', [
     `seed${n++}`,
     wallet,
     mint,
     ts,
+    amount,
   ]);
 }
 

@@ -387,7 +387,7 @@ describe('GET /v1/heat?scope=all', () => {
       sampleSize: 5,
       cells: [],
       hot: [
-        { mint: A, symbol: 'AAA', name: 'Token A', image: 'https://img.test/a.png', price: 2, change24h: 1.5, buyers: 3, trend: null },
+        { mint: A, symbol: 'AAA', name: 'Token A', image: 'https://img.test/a.png', price: 2, change24h: 1.5, buyers: 3, holding: null, trend: null },
       ],
       people: null,
       area: 'all',

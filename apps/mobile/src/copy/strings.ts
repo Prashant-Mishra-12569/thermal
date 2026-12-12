@@ -87,8 +87,7 @@ export const copy = {
     allSeekersTitle: 'What Seeker owners are buying',
     subtitle: (distance: string, window: string, people: number) =>
       `${distance} · last ${window} · ${people} ${people === 1 ? 'person' : 'people'}`,
-    tokenRow: (buyers: number, holding: number) =>
-      `${buyers} ${buyers === 1 ? 'buyer' : 'buyers'} · ${holding} still holding`,
+    holding: (holding: number | 'few') => `${holding} still holding`,
     trend: { up: 'Heating up', down: 'Cooling down' },
     subtitleQuiet: (place: string, window: string) => `${place} · last ${window}`,
     near: '5 km',

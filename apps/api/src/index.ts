@@ -6,6 +6,7 @@ import { migrate } from './db/migrate.js';
 import { createPostgresDb } from './db/postgres.js';
 import type { Db } from './db/types.js';
 import { loadDotEnv } from './env.js';
+import { createHoldings, HOLDINGS_EVERY_MS } from './jobs/holdings.js';
 import { createIngestor, INGEST_EVERY_MS } from './jobs/ingest.js';
 import { createPulse, PULSE_EVERY_MS } from './jobs/pulse.js';
 import { deleteOldData } from './jobs/retention.js';
@@ -41,6 +42,7 @@ const pulse =
         secret: config.JWT_SECRET,
       })
     : undefined;
+const holdings = db && config.COINGECKO_API_KEY ? createHoldings({ db, coingecko, logger: log }) : undefined;
 /** CoinGecko needs a moment to list a new trade, and reads end at the last full minute. */
 const READ_AFTER_BUY_MS = 2 * 60_000;
 
@@ -88,6 +90,7 @@ if (db) {
 }
 // Also at start, so a deploy does not leave a gap.
 if (ingestor) scheduler.register('ingest', INGEST_EVERY_MS, () => ingestor.run(), { runOnStart: true });
+if (holdings) scheduler.register('holdings', HOLDINGS_EVERY_MS, () => holdings.run(), { runOnStart: true });
 // The first fill takes over half an hour, so the job is often still running when its next turn comes. That is fine.
 if (pulse) {
   scheduler.register('pulse-read', PULSE_EVERY_MS, () => pulse.read(), { runOnStart: true });

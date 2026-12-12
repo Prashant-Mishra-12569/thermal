@@ -91,6 +91,7 @@ describe('GET /v1/heat', () => {
           price: 0.0000019,
           change24h: 2.36,
           buyers: 3,
+          holding: null,
           trend: null,
         },
       ],

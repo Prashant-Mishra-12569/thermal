@@ -65,7 +65,15 @@ const tokenFields = {
 export const heatSchema = z.object({
   // `h` is heat from 0 to 1. Buyers is null when there are fewer than 3.
   cells: z.array(z.object({ id: z.string(), h: z.number(), people: z.number(), buyers: z.number().nullable() })),
-  hot: z.array(z.object({ ...tokenFields, buyers: z.number(), trend: z.string().nullable() })),
+  hot: z.array(
+    z.object({
+      ...tokenFields,
+      buyers: z.number(),
+      /** How many of them still have it. 'few' is fewer than 3. Null or missing when we don't know. */
+      holding: z.union([z.number(), z.literal('few')]).nullish(),
+      trend: z.string().nullable(),
+    }),
+  ),
   people: z.number().nullable(),
   /** 'region' when it was too quiet nearby. */
   area: z.enum(['near', 'region', 'all', 'room']),

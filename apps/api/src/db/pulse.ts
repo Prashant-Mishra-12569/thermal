@@ -6,7 +6,7 @@ import type { Db } from './types.js';
  * Their addresses stay in these tables. Never return or log them, not even shortened.
  */
 
-export type Budget = 'sample' | 'read';
+export type Budget = 'sample' | 'read' | 'holding';
 
 export interface BudgetLimits {
   /** Most credits that can be saved up. Also the starting amount. */
@@ -86,12 +86,12 @@ async function store(tx: Db, wallet: string, r: PulseRead): Promise<void> {
     );
   }
   if (r.buys.length) {
-    const rows = r.buys.map((b) => ({ tx_hash: b.txHash, token_mint: b.mint, volume_usd: b.volumeUsd, block_ts: b.blockTs }));
+    const rows = r.buys.map((b) => ({ tx_hash: b.txHash, token_mint: b.mint, volume_usd: b.volumeUsd, amount: b.amount, block_ts: b.blockTs }));
     await tx.query(
-      `INSERT INTO pulse_trades (tx_hash, wallet, token_mint, volume_usd, block_ts)
-       SELECT t.tx_hash, $1, t.token_mint, t.volume_usd, t.block_ts
+      `INSERT INTO pulse_trades (tx_hash, wallet, token_mint, volume_usd, amount, block_ts)
+       SELECT t.tx_hash, $1, t.token_mint, t.volume_usd, t.amount, t.block_ts
        FROM jsonb_to_recordset($2::text::jsonb) AS t(
-         tx_hash TEXT, token_mint TEXT, volume_usd DOUBLE PRECISION, block_ts BIGINT)
+         tx_hash TEXT, token_mint TEXT, volume_usd DOUBLE PRECISION, amount DOUBLE PRECISION, block_ts BIGINT)
        ON CONFLICT DO NOTHING`,
       [wallet, JSON.stringify(rows)],
     );

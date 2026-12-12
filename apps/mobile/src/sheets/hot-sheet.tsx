@@ -191,7 +191,10 @@ export function HotSheet(props: HotSheetProps) {
 /** Says whose buys they are: a sample of public trades is never counted like people on Thermal. */
 function tokenRows({ hot, source }: Heat): Omit<TokenRowProps, 'onPress'>[] {
   const buyers = source === 'seeker-sample' ? copy.heat.sample.buyers : copy.heat.buyers
-  return hot.map((t) => ({ ...t, detail: [buyers(t.buyers), t.trend].filter(Boolean).join(' · ') }))
+  return hot.map((t) => ({
+    ...t,
+    detail: [buyers(t.buyers), t.holding != null && copy.heat.holding(t.holding), t.trend].filter(Boolean).join(' · '),
+  }))
 }
 
 /** One token can have several trending pools. Keeps the first. */

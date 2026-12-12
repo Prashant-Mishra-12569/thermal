@@ -15,7 +15,7 @@ describe('copy', () => {
 
   it('fills in the examples from the plan', () => {
     expect(copy.heat.subtitle('5 km', '24 h', 14)).toBe('5 km · last 24 h · 14 people')
-    expect(copy.heat.tokenRow(11, 8)).toBe('11 buyers · 8 still holding')
+    expect(`${copy.heat.buyers(11)} · ${copy.heat.holding(8)}`).toBe('11 buyers · 8 still holding')
     expect(copy.states.offline('4 min ago')).toBe("You're offline. Showing what we saw 4 min ago.")
     expect(copy.states.marketSlow('2 min ago')).toBe(
       'Market data is a bit slow. Showing the last update from 2 min ago.',
