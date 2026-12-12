@@ -269,8 +269,10 @@ export function buildSafetyCard(input: SafetyInput): SafetyCard {
     if (result) checks.push({ id, ...result });
   }
   const complete = NEEDED_FOR_HEALTHY.every((id) => results[id]);
+  // Ten accounts with most of the supply decide the price between them, locked or not.
+  const concentrated = (holders?.wallets ?? 0) + (holders?.vaults ?? 0) > 75;
   const judged = verdictFor(checks);
-  const verdict = judged === 'healthy' && !complete ? 'careful' : judged;
+  const verdict = judged === 'healthy' && (!complete || concentrated) ? 'careful' : judged;
   return {
     verdict,
     verdictLabel: COPY.verdict[verdict],

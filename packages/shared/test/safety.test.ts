@@ -237,6 +237,12 @@ describe('verdict', () => {
     expect(COPY.safety.someUnavailable).toBe('Some checks unavailable');
   });
 
+  it('never calls a token healthy when ten accounts hold most of it', () => {
+    const at = (wallets: number, vaults: number) => buildSafetyCard(input({ holders: { wallets, vaults } })).verdict;
+    // JUP, then TRUMP and MELANIA, as measured on chain on 12 Dec 2026.
+    expect([at(3.3, 61), at(20, 67.6), at(6.9, 73)]).toEqual(['healthy', 'careful', 'careful']);
+  });
+
   it('never calls a token healthy when a main check is missing', () => {
     const missing: Partial<SafetyInput>[] = [
       { holders: null },
