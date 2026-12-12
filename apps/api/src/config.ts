@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const DEFAULT_APP_DOMAIN = 'thermal-app.pages.dev';
+export const DEFAULT_APP_DOMAIN = 'getthermal.pages.dev';
 
 // Empty strings (e.g. copied from .env.example) count as unset.
 const optionalString = z.preprocess(

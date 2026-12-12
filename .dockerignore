@@ -1,0 +1,9 @@
+# Only what the API image needs.
+*
+!apps/api
+!packages/shared
+**/node_modules
+**/dist
+**/test
+**/.env
+**/.env.*

@@ -5,7 +5,7 @@ describe('config', () => {
   it('applies defaults and treats empty strings as unset', () => {
     const cfg = loadConfig({ PORT: '', DATABASE_URL: '', COINGECKO_API_KEY: '' });
     expect(cfg.PORT).toBe(8787);
-    expect(cfg.APP_DOMAIN).toBe('thermal-app.pages.dev');
+    expect(cfg.APP_DOMAIN).toBe('getthermal.pages.dev');
     expect(cfg.CG_BASE).toBe('https://pro-api.coingecko.com/api/v3');
     expect(cfg.DATABASE_URL).toBeUndefined();
     expect(cfg.COINGECKO_API_KEY).toBeUndefined();

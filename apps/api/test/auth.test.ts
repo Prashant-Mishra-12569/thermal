@@ -1,3 +1,4 @@
+import type { WalletTrade } from '@thermal/shared';
 import { createSignInMessageText } from '@solana/wallet-standard-util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type AppDeps } from '../src/app.js';
@@ -5,7 +6,7 @@ import { deleteExpiredNonces } from '../src/db/nonces.js';
 import { migrate } from '../src/db/migrate.js';
 import type { Db } from '../src/db/types.js';
 import { signSession } from '../src/lib/session.js';
-import { createCoinGecko, CoinGeckoError, type WalletTrade, type WalletTradesOptions } from '../src/services/coingecko.js';
+import { createCoinGecko, CoinGeckoError, type WalletTradesOptions } from '../src/services/coingecko.js';
 import type { SiwsInput } from '../src/services/siws.js';
 import { captureLogger } from './helpers/log.js';
 import { createTestDb } from './helpers/pglite.js';
@@ -76,15 +77,16 @@ function signed(wallet: TestWallet, input: SiwsInput, shown: Partial<SiwsInput> 
 
 const trade = (txHash: string, isAnomalous = false): WalletTrade => ({
   kind: 'buy',
-  blockTs: 1,
-  txHash,
-  pool: 'p',
-  fromToken: 'a',
-  toToken: 'b',
-  fromAmount: 1,
-  toAmount: 1,
-  volumeUsd: 1,
-  isAnomalous,
+  block_timestamp: '2026-12-12T04:43:15Z',
+  tx_hash: txHash,
+  pool_address: 'p',
+  from_token_address: 'a',
+  to_token_address: 'b',
+  from_token_amount: '1',
+  to_token_amount: '1',
+  price_to_in_usd: '1',
+  volume_in_usd: '1',
+  is_anomalous: isAnomalous,
 });
 
 const userRow = async (wallet: string) => (await db.query('SELECT * FROM users WHERE wallet = $1', [wallet]))[0];

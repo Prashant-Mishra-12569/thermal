@@ -1,10 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { PACKAGE_ROOT } from '../root.js';
 import type { Db } from './types.js';
 
-// src/db and dist/db are both two levels below the package root.
-export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations/', import.meta.url));
+export const DEFAULT_MIGRATIONS_DIR = join(PACKAGE_ROOT, 'migrations');
 
 const FILE_PATTERN = /^\d{4}_[\w-]+\.sql$/;
 

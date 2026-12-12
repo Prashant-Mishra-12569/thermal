@@ -1,3 +1,4 @@
+import type { WalletTrade } from '@thermal/shared';
 import { z } from 'zod';
 import { isSolanaAddress } from '../lib/address.js';
 import type { TtlCache } from '../lib/cache.js';
@@ -49,23 +50,6 @@ export interface CoinGeckoOptions {
   timeoutMs?: number;
 }
 
-export interface WalletTrade {
-  /** Relative to the pool, not the wallet. Use fromToken/toToken for direction. */
-  kind: string;
-  /** Unix seconds. */
-  blockTs: number;
-  txHash: string;
-  pool: string;
-  /** What the wallet gave. */
-  fromToken: string;
-  /** What the wallet received. */
-  toToken: string;
-  fromAmount: number | null;
-  toAmount: number | null;
-  volumeUsd: number | null;
-  isAnomalous: boolean;
-}
-
 export interface WalletTradesOptions {
   /** Send both or neither. At most 30 days apart; neither means the last 7 days. */
   from?: Date;
@@ -74,52 +58,35 @@ export interface WalletTradesOptions {
   perPage?: number;
   /** Default 10. */
   maxPages?: number;
-  /** Checked after each page with everything fetched so far; true stops paging. */
+  /** Asked after each page when there is another one, with everything fetched so far; true stops paging. */
   stopWhen?: (trades: readonly WalletTrade[]) => boolean;
 }
 
 export interface CoinGeckoService {
   cg<T extends z.ZodType>(request: CgRequest<T>): Promise<z.output<T>>;
+  /** Newest first. One row per pool hop, so a transaction can span several rows. */
   getWalletTrades(address: string, options?: WalletTradesOptions): Promise<WalletTrade[]>;
 }
 
 // Amounts arrive as decimal strings, up to about 50 digits.
-const decimal = z
-  .string()
-  .regex(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/)
-  .transform(Number)
-  .nullish()
-  .transform((v) => v ?? null);
+const decimal = z.string().regex(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/).nullish();
 
-const tradeItem = z
-  .object({
-    attributes: z.object({
-      kind: z.string(),
-      block_timestamp: z.iso.datetime({ offset: true }),
-      tx_hash: z.string().min(1),
-      pool_address: z.string(),
-      from_token_address: z.string(),
-      to_token_address: z.string(),
-      from_token_amount: decimal,
-      to_token_amount: decimal,
-      volume_in_usd: decimal,
-      is_anomalous: z.boolean(),
-    }),
-  })
-  .transform(
-    ({ attributes: a }): WalletTrade => ({
-      kind: a.kind,
-      blockTs: Math.floor(Date.parse(a.block_timestamp) / 1000),
-      txHash: a.tx_hash,
-      pool: a.pool_address,
-      fromToken: a.from_token_address,
-      toToken: a.to_token_address,
-      fromAmount: a.from_token_amount,
-      toAmount: a.to_token_amount,
-      volumeUsd: a.volume_in_usd,
-      isAnomalous: a.is_anomalous,
-    }),
-  );
+// Stricter than the shared schema: a changed response must fail, not look like "no trades".
+const tradeItem = z.object({
+  attributes: z.object({
+    kind: z.string(),
+    block_timestamp: z.iso.datetime({ offset: true }),
+    tx_hash: z.string().min(1),
+    pool_address: z.string(),
+    from_token_address: z.string(),
+    to_token_address: z.string(),
+    from_token_amount: decimal,
+    to_token_amount: decimal,
+    price_to_in_usd: decimal,
+    volume_in_usd: decimal,
+    is_anomalous: z.boolean(),
+  }),
+});
 
 const tradesPage = z.object({
   data: z.array(tradeItem),
@@ -223,7 +190,7 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGeckoService {
         query: { from: from && isoMinute(from), to: to && isoMinute(to), per_page: perPage, cursor },
         schema: tradesPage,
       });
-      trades.push(...res.data);
+      trades.push(...res.data.map((item) => item.attributes));
       const next = res.meta?.next_cursor;
       if (!next || next === cursor || stopWhen?.(trades)) break;
       cursor = next;

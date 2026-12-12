@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "esbuild src/index.ts src/db/migrate-cli.ts --bundle --platform=node --target=node22 --format=esm --packages=external --external:h3-js --external:zod --sourcemap --outbase=src --outdir=dist",
     "start": "node dist/index.js",
     "migrate": "tsx src/db/migrate-cli.ts",
     "migrate:dist": "node dist/db/migrate-cli.js",
@@ -24,6 +24,7 @@
     "@solana-mobile/skr-genesis-token": "^1.0.1",
     "@solana/kit": "^8.6.0",
     "@solana/wallet-standard-util": "^1.2.0",
+    "h3-js": "^4.5.0",
     "hono": "^5.0.1",
     "postgres": "^4.3.0",
     "zod": "^4.6.7"
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

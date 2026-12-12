@@ -9,9 +9,11 @@ export type ErrorCode =
   | 'CHAIN_MISMATCH'
   | 'BAD_SIGNATURE'
   | 'FORBIDDEN'
+  | 'GHOST_MODE'
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'RATE_LIMITED'
+  | 'NOT_AVAILABLE'
   | 'UPSTREAM_ERROR'
   | 'SERVICE_UNAVAILABLE'
   | 'INTERNAL';

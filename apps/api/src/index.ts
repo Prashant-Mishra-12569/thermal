@@ -6,10 +6,13 @@ import { migrate } from './db/migrate.js';
 import { createPostgresDb } from './db/postgres.js';
 import type { Db } from './db/types.js';
 import { loadDotEnv } from './env.js';
+import { createIngestor, INGEST_EVERY_MS } from './jobs/ingest.js';
+import { deleteOldData } from './jobs/retention.js';
 import { Scheduler } from './jobs/scheduler.js';
 import { TtlCache } from './lib/cache.js';
 import { consoleLogger as log, errorFields } from './lib/logger.js';
 import { createCoinGecko } from './services/coingecko.js';
+import { createMarket } from './services/market.js';
 import { createSolana } from './services/solana.js';
 import { VERSION } from './version.js';
 
@@ -17,27 +20,28 @@ loadDotEnv();
 const config = loadConfig();
 const db: Db | undefined = config.DATABASE_URL ? createPostgresDb(config.DATABASE_URL) : undefined;
 const scheduler = new Scheduler(log);
+const coingecko = createCoinGecko({
+  baseUrl: config.CG_BASE,
+  apiKey: config.COINGECKO_API_KEY,
+  logger: log,
+  cache: new TtlCache(),
+});
+const ingestor = db && config.COINGECKO_API_KEY ? createIngestor({ db, coingecko, logger: log }) : undefined;
 const app = createApp({
   db,
   logger: log,
-  coingecko: createCoinGecko({
-    baseUrl: config.CG_BASE,
-    apiKey: config.COINGECKO_API_KEY,
-    logger: log,
-    cache: new TtlCache(),
-  }),
+  coingecko,
+  market: createMarket({ coingecko }),
   solana: createSolana({ rpcUrl: config.HELIUS_RPC_URL, logger: log }),
   jwtSecret: config.JWT_SECRET,
   appDomain: config.APP_DOMAIN,
+  onSignIn: (wallet) => ingestor?.ingest(wallet),
+  onCheckIn: (wallet) => ingestor?.catchUp(wallet),
 });
 
 const missing = (['DATABASE_URL', 'JWT_SECRET', 'COINGECKO_API_KEY', 'HELIUS_RPC_URL'] as const).filter((k) => !config[k]);
 if (missing.length) log.warn('sign-in is off or limited: variables not set', { missing });
 if ((config.JWT_SECRET?.length ?? 32) < 32) log.warn('JWT_SECRET is short: use at least 32 random characters');
-
-if (db) {
-  scheduler.register('nonce-cleanup', 60 * 60 * 1000, () => deleteExpiredNonces(db, Math.floor(Date.now() / 1000)));
-}
 
 // Tables must exist before the first request. A failure stops the start, so the health check fails the deploy.
 if (db) {
@@ -49,6 +53,14 @@ if (db) {
     process.exit(1);
   }
 }
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+if (db) {
+  scheduler.register('nonce-cleanup', 60 * 60 * 1000, () => deleteExpiredNonces(db, nowSec()));
+  scheduler.register('retention', 15 * 60 * 1000, () => deleteOldData(db, nowSec()), { runOnStart: true });
+}
+// Also at start, so a deploy does not leave a gap.
+if (ingestor) scheduler.register('ingest', INGEST_EVERY_MS, () => ingestor.run(), { runOnStart: true });
 
 const server = serve({ fetch: app.fetch, port: config.PORT, hostname: '0.0.0.0' }, (info) => {
   log.info('thermal-api listening', { version: VERSION, port: info.port, config: describeConfig(config) });
@@ -66,7 +78,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   try {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await scheduler.stop();
+    await Promise.all([scheduler.stop(), ingestor?.stop()]);
     await db?.close();
     log.info('shutdown complete');
     process.exit(0);

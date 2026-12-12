@@ -22,6 +22,7 @@ const row = (txHash: string, over: Record<string, unknown> = {}) => ({
     to_token_address: 'mintB',
     from_token_amount: '1.5',
     to_token_amount: '0.12345678901234567890123456789012345678901234567890',
+    price_to_in_usd: '346.27',
     volume_in_usd: '42.75',
     is_anomalous: false,
     ...over,
@@ -51,7 +52,7 @@ function setup(respond: (url: URL, call: number) => Response | Promise<Response>
 }
 
 describe('getWalletTrades', () => {
-  it('sends the key header and the expected URL, and maps fields', async () => {
+  it('sends the key header and the expected URL, and keeps only the needed fields', async () => {
     const { service, calls } = setup(() => json(page([row('t1')])));
     const to = new Date('2026-12-12T04:45:26.914Z');
     const from = new Date(to.getTime() - 30 * 86_400_000);
@@ -65,26 +66,14 @@ describe('getWalletTrades', () => {
       to: '2026-12-12T04:45',
       per_page: '300',
     });
-    expect(trades).toEqual([
-      {
-        kind: 'buy',
-        blockTs: 1797050595,
-        txHash: 't1',
-        pool: 'pool1',
-        fromToken: 'mintA',
-        toToken: 'mintB',
-        fromAmount: 1.5,
-        toAmount: 0.12345678901234568,
-        volumeUsd: 42.75,
-        isAnomalous: false,
-      },
-    ]);
+    const { block_number: _b, tx_from_address: _f, ...fields } = row('t1').attributes as Record<string, unknown>;
+    expect(trades).toEqual([fields]);
   });
 
   it('follows the cursor until it is null', async () => {
     const { service, calls } = setup((_url, n) => json(page([row(`t${n}`)], n < 3 ? `c${n}` : null)));
     const trades = await service.getWalletTrades(wallet);
-    expect(trades.map((t) => t.txHash)).toEqual(['t1', 't2', 't3']);
+    expect(trades.map((t) => t.tx_hash)).toEqual(['t1', 't2', 't3']);
     expect(calls.map((c) => c.url.searchParams.get('cursor'))).toEqual([null, 'c1', 'c2']);
   });
 

@@ -4,16 +4,23 @@ import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { DEFAULT_APP_DOMAIN } from './config.js';
+import { shortAddress } from './lib/address.js';
 import { ApiError, codeForStatus, errorBody } from './lib/errors.js';
 import { consoleLogger, errorFields, type Logger } from './lib/logger.js';
 import { authRoutes, type AuthDeps } from './routes/auth.js';
+import { heatRoutes } from './routes/heat.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
+import { presenceRoutes } from './routes/presence.js';
+import type { MarketService } from './services/market.js';
 import { VERSION } from './version.js';
 
-/** Sign-in needs db, coingecko, solana and jwtSecret; without them its routes answer 503. */
+/** Everything but health needs db, coingecko, solana, market and jwtSecret; without them those routes answer 503. */
 export interface AppDeps extends Partial<AuthDeps> {
   version?: string;
+  market?: MarketService;
+  /** Runs after a stored check-in, in the background. */
+  onCheckIn?: (wallet: string) => Promise<void> | void;
 }
 
 export function createApp(deps: AppDeps = {}): Hono {
@@ -45,13 +52,26 @@ export function createApp(deps: AppDeps = {}): Hono {
     const onSignIn = deps.onSignIn ?? (() => {});
     app.route('/v1', authRoutes({ db, coingecko, solana, jwtSecret, appDomain, logger: log, now, onSignIn }));
     app.route('/v1', meRoutes({ db, jwtSecret, now }));
-  } else {
-    const unavailable = () => {
-      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Sign-in is not available: the server is not fully set up.');
-    };
-    app.all('/v1/auth/*', unavailable);
-    app.all('/v1/me', unavailable);
+    const onCheckIn = (wallet: string) =>
+      void Promise.resolve()
+        .then(() => deps.onCheckIn?.(wallet))
+        .catch((err: unknown) =>
+          log.error('check-in follow-up failed', {
+            wallet: shortAddress(wallet),
+            name: err instanceof Error ? err.name : 'unknown',
+          }),
+        );
+    app.route('/v1', presenceRoutes({ db, jwtSecret, now, onCheckIn }));
+    if (deps.market) app.route('/v1', heatRoutes({ db, market: deps.market, jwtSecret, now }));
   }
+
+  // Reached only when the routes above were not set up.
+  const unavailable = () => {
+    throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Not available: the server is not fully set up.');
+  };
+  const ready = db && coingecko && solana && jwtSecret;
+  if (!ready) for (const path of ['/v1/auth/*', '/v1/me', '/v1/presence']) app.all(path, unavailable);
+  if (!ready || !deps.market) for (const path of ['/v1/heat', '/v1/heat/top', '/v1/trending']) app.all(path, unavailable);
 
   app.notFound((c) => c.json(errorBody('NOT_FOUND', 'Route not found'), 404));
 
