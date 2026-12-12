@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { HeatScope, HeatWindow, Tier } from '@/src/api/schemas'
+import type { HeatScope, HeatWindow, Me, Tier } from '@/src/api/schemas'
+import { useSaved } from '@/src/saved/store'
 
 /** Where the map looks. `shared` is the user's own rough area, `city` is only for looking around. */
 export interface Area {
@@ -32,6 +33,10 @@ interface AppState {
   area: Area | null
   session: Session | null
   ghost: boolean
+  /** Holds SKR, as the server saw it. */
+  skr: boolean
+  /** How big an area the user counts in: 7 is a neighbourhood, 6 a city. */
+  areaRes: Me['areaRes']
   scope: HeatScope
   window: HeatWindow
   unsureBuy: UnsureBuy | null
@@ -39,32 +44,49 @@ interface AppState {
   setArea(area: Area): void
   signedIn(session: Session): void
   signedOut(): void
-  setGhost(ghost: boolean): void
+  /** The server's answer about the signed-in user. */
+  applyMe(me: Me): void
   setScope(scope: HeatScope): void
   setWindow(window: HeatWindow): void
   setUnsureBuy(buy: UnsureBuy | null): void
   forgetEverything(): void
 }
 
+/** What belongs to whoever is signed in. */
+const SIGNED_OUT = { session: null, ghost: false, skr: false, areaRes: 7 } as const
+
 export const useApp = create<AppState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       onboarded: false,
       area: null,
-      session: null,
-      ghost: false,
+      ...SIGNED_OUT,
       scope: 'near',
       window: '24h',
       unsureBuy: null,
       finishOnboarding: () => set({ onboarded: true }),
       setArea: (area) => set({ area }),
-      signedIn: (session) => set({ session }),
-      signedOut: () => set({ session: null, ghost: false }),
-      setGhost: (ghost) => set({ ghost }),
+      signedIn: (session) => {
+        // Another wallet: start clean.
+        if (get().session && get().session?.address !== session.address) get().signedOut()
+        set({ session })
+      },
+      signedOut: () => {
+        set(SIGNED_OUT)
+        useSaved.getState().forget()
+      },
+      // A late answer about someone who has left is ignored.
+      applyMe: ({ wallet, tier, ghost, areaRes, flairs }) =>
+        set(({ session }) =>
+          session?.address === wallet ? { session: { ...session, tier }, ghost, areaRes, skr: flairs.skr } : {},
+        ),
       setScope: (scope) => set({ scope }),
       setWindow: (window) => set({ window }),
       setUnsureBuy: (unsureBuy) => set({ unsureBuy }),
-      forgetEverything: () => set({ session: null, ghost: false, area: null, unsureBuy: null }),
+      forgetEverything: () => {
+        get().signedOut()
+        set({ area: null, unsureBuy: null })
+      },
     }),
     { name: 'thermal.app', version: 1, storage: createJSONStorage(() => AsyncStorage) },
   ),

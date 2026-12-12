@@ -18,7 +18,10 @@ export async function getMyCell({ ask }: { ask: boolean }): Promise<AreaResult> 
     if (!permission.granted) return { status: 'denied' }
     const position =
       (await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 })) ??
-      (await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }), 15_000))
+      (await read(Location.Accuracy.Low, 7_000)) ??
+      // Emulators, and phones without network location, only have GPS. Android still blurs the answer,
+      // because the app only has permission for the rough area.
+      (await read(Location.Accuracy.High, 20_000))
     if (!position) return { status: 'unavailable' }
     return { status: 'ok', cell: latLngToCell(position.coords.latitude, position.coords.longitude, AREA_RES) }
   } catch {
@@ -27,6 +30,7 @@ export async function getMyCell({ ask }: { ask: boolean }): Promise<AreaResult> 
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race([promise, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))])
+async function read(accuracy: Location.Accuracy, timeout: number): Promise<Location.LocationObject | null> {
+  const position = Location.getCurrentPositionAsync({ accuracy }).catch(() => null)
+  return Promise.race([position, new Promise<null>((resolve) => setTimeout(() => resolve(null), timeout))])
 }

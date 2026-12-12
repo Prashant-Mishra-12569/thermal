@@ -45,8 +45,13 @@ export const heatRamp = [
   { stop: 1, color: colors.heat5 },
 ] as const
 
-/** Streets must still show through the glow. */
-export const heatOpacity = { min: 0.55, max: 0.85 } as const
+/** The ramp colour a heat value has reached. The map blends between stops; small drawings do not need to. */
+export function heatColor(h: number): string {
+  return (heatRamp.filter(({ stop }) => stop <= h).at(-1) ?? heatRamp[0]).color
+}
+
+/** Streets must still show through the glow. `faded` is for hexagons next to a chosen one. */
+export const heatOpacity = { min: 0.55, rest: 0.75, max: 0.85, faded: 0.3 } as const
 
 /** 4-point grid. */
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, huge: 40, giant: 56 } as const
@@ -68,8 +73,11 @@ export const motion = {
   spring: { damping: 18, stiffness: 180, mass: 1 },
   sheetSnapPoints: ['18%', '50%', '92%'],
   mapIntro: { duration: 1600, from: { zoom: 3, pitch: 0 }, to: { zoom: 12, pitch: 45 } },
-  hexGrow: { duration: 600, stagger: 30 },
-  breathing: { duration: 2400, amount: 0.08, count: 3 },
+  /** Hexagons rise in three waves, the nearest first. */
+  hexGrow: { duration: 600, waves: 3, stagger: 120 },
+  hexFade: 300,
+  /** `step` is the time between two small changes: a calm pulse does not need every frame. */
+  breathing: { duration: 2400, amount: 0.08, count: 3, step: 100 },
   numberChange: 400,
   holdToBuy: { normal: 800, risky: 2000, tickEvery: 0.25 },
   success: 900,

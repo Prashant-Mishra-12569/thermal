@@ -2,16 +2,28 @@ import { formatPct, formatPrice, timeAgo } from '@thermal/shared/format'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { TokenBundle } from '@/src/api/schemas'
-import { Banner, Button, Pill, PriceChart, SafetyCard, Screen, SkeletonRows, TokenIcon } from '@/src/components'
+import {
+  Banner,
+  Button,
+  EmptyState,
+  Pill,
+  PriceChart,
+  SafetyCard,
+  Screen,
+  SkeletonRows,
+  TokenIcon,
+} from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { BackButton } from '@/src/nav/back-button'
+import { OfflineNote } from '@/src/offline/offline-note'
+import { useOffline } from '@/src/offline/use-offline'
 import { useApp } from '@/src/state/app-store'
 import { useNow } from '@/src/state/use-now'
 import { colors, spacing, touch } from '@/src/theme/tokens'
 import { fonts, numeric, typography } from '@/src/theme/typography'
 import { readMint, tokenLabel } from '@/src/token/mint'
 import { TokenNotFound } from '@/src/token/not-found'
-import { isUnknownToken, useToken } from '@/src/token/use-token'
+import { isUnknownToken, useSavedToken, useToken } from '@/src/token/use-token'
 
 /** Also opens from links like thermal://token/<mint>, so the address is checked first. */
 export default function TokenScreen() {
@@ -22,8 +34,11 @@ export default function TokenScreen() {
 function Token({ mint }: { mint: string }) {
   const router = useRouter()
   const signedIn = useApp((s) => s.session !== null)
-  const { data, error, errorUpdatedAt, isFetching, refetch } = useToken(mint)
-  if (!data && isUnknownToken(error)) return <TokenNotFound />
+  const offline = useOffline()
+  const { data: live, error, errorUpdatedAt, isFetching, refetch } = useToken(mint)
+  const saved = useSavedToken(mint)
+  const data = live ?? saved
+  if (!live && isUnknownToken(error)) return <TokenNotFound />
 
   const label = tokenLabel(mint, data?.token.symbol)
   const buy = () =>
@@ -33,21 +48,30 @@ function Token({ mint }: { mint: string }) {
   const retry = { label: copy.common.tryAgain, onPress: () => void refetch() }
 
   return (
-    <Screen actions={data ? <Button label={copy.token.buy(label)} onPress={buy} /> : undefined}>
+    <Screen
+      // A saved price or safety check can be hours old. Fine to look at, not to buy on.
+      actions={data ? <Button disabled={!live} label={copy.token.buy(label)} onPress={buy} /> : undefined}
+    >
       <BackButton />
       {data ? (
         <>
-          {error ? (
+          {offline ? (
+            <OfflineNote updatedAt={data.updatedAt} />
+          ) : error ? (
             <Banner
               action={retry}
               message={copy.heat.stale(timeAgo(errorUpdatedAt / 1000, data.updatedAt))}
               tone="caution"
             />
+          ) : !live ? (
+            <Saved updatedAt={data.updatedAt} />
           ) : data.stale ? (
             <Stale updatedAt={data.updatedAt} />
           ) : null}
           <Details data={data} label={label} />
         </>
+      ) : offline ? (
+        <EmptyState body={copy.states.offlineBody} title={copy.states.offlineTitle} />
       ) : error && !isFetching ? (
         <Banner action={retry} message={error.message} tone="caution" />
       ) : (
@@ -55,6 +79,12 @@ function Token({ mint }: { mint: string }) {
       )}
     </Screen>
   )
+}
+
+/** A saved copy, while the fresh one is on its way. */
+function Saved({ updatedAt }: { updatedAt: number }) {
+  const now = useNow(30_000)
+  return <Text style={styles.caption}>{copy.common.updated(timeAgo(now / 1000, updatedAt))}</Text>
 }
 
 function Stale({ updatedAt }: { updatedAt: number }) {

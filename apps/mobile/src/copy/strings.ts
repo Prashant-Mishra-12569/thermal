@@ -7,6 +7,7 @@ export const copy = {
     skip: 'Skip',
     tryAgain: 'Try again',
     loading: 'Loading',
+    updated: (ago: string) => `Updated ${ago}`,
   },
 
   onboarding: {
@@ -114,6 +115,45 @@ export const copy = {
     source: 'Data: CoinGecko',
     shareArea: 'Share my rough area',
     signInToCount: 'Sign in to count on the map',
+    /** Public trades of Seeker owners. They are not on Thermal, and nobody knows where they are. */
+    sample: {
+      subtitle: (size: number | undefined) =>
+        size
+          ? `From a sample of ${size} Seeker owners' public trades`
+          : "From a sample of Seeker owners' public trades",
+      note: 'Not people on Thermal, and not people near you.',
+      buyers: (buyers: number) => `${buyers} in the sample`,
+      empty: 'Nothing here right now. A token shows once at least 3 of them have bought it.',
+      footer: 'Public on-chain trades. Market data by CoinGecko. On-chain data by GeckoTerminal.',
+    },
+  },
+
+  /** One hexagon on the map. */
+  area: {
+    title: 'This area',
+    back: 'Back to the list',
+    /** By hexagon size, from the biggest. */
+    size: { 4: 'About 1,800 km²', 5: 'About 250 km²', 6: 'About 36 km²', 7: 'About 5 km²' },
+    subtitle: (size: string, window: string) => `${size} · last ${window}`,
+    people: 'people here',
+    bought: {
+      '1h': 'bought something in the last hour',
+      '24h': 'bought something in the last 24 hours',
+      '7d': 'bought something in the last 7 days',
+    },
+    fewer: 'Fewer than 3',
+    groups: 'We only count groups of 3 or more, so nobody can be picked out.',
+    warmth: {
+      quiet: 'Too quiet to show any heat yet.',
+      only: 'The only area on the map right now.',
+      warmest: 'The warmest area on the map.',
+      tied: 'One of the warmest areas on the map.',
+      middle: (cooler: number, others: number) => `Warmer than ${cooler} of the other ${others} areas.`,
+      coolest: 'Cooler than the other areas on the map.',
+    },
+    // Only offered with a screen reader on, because the hexagons themselves can't be reached then.
+    explore: 'Look at the warmest area',
+    next: 'Next area',
   },
 
   token: {
@@ -268,12 +308,24 @@ export const copy = {
     privacy: 'Privacy policy',
     about: 'Market data provided by CoinGecko',
     changeCity: 'Change city',
+    skr: 'SKR holder',
+    areaSize: 'Area size',
+    areaSizeBody: 'How big an area you count in on the map. Your exact spot stays on your phone either way.',
+    areaSizes: {
+      7: { name: 'Neighbourhood', body: 'About 5 km². Your heat shows close to home.' },
+      6: { name: 'City', body: 'About 36 km². Harder to tell where you are, with less detail on the map.' },
+    },
     deleteConfirm:
       "This removes your check-ins, trades we've stored, rooms and alerts. Your wallet and tokens are not touched.",
   },
 
   states: {
     offline: (ago: string) => `You're offline. Showing what we saw ${ago}.`,
+    offlineEmpty: "You're offline. This fills in as soon as you're back.",
+    offlineTitle: "You're offline",
+    offlineBody: 'We have nothing saved for this one yet. It loads as soon as you are back.',
+    crashTitle: 'That was us, not you.',
+    crashBody: 'Something on this screen broke. Your wallet and tokens are not affected.',
     marketSlow: (ago: string) => `Market data is a bit slow. Showing the last update from ${ago}.`,
     unknownError: 'Something went wrong on our side. Try again in a moment.',
   },

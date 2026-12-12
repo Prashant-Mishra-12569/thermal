@@ -55,6 +55,10 @@ export const heatSchema = z.object({
   /** 'region' when it was too quiet nearby. */
   area: z.enum(['near', 'region', 'all']),
   updatedAt: z.number(),
+  /** 'seeker-sample': public trades of a sample of Seeker owners, not people on Thermal. Missing on older servers. */
+  source: z.enum(['community', 'seeker-sample']).optional(),
+  /** Wallets in the sample. */
+  sampleSize: z.number().optional(),
 })
 
 export const trendingSchema = z.object({

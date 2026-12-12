@@ -3,18 +3,24 @@ import { GeistMono_500Medium } from '@expo-google-fonts/geist-mono'
 import { InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useFonts } from 'expo-font'
-import { Stack } from 'expo-router'
+import { router, Stack, type ErrorBoundaryProps } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 import { StyleSheet } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { CrashScreen } from '@/src/components'
+import { watchConnection } from '@/src/offline/watch-connection'
+import { useSaved } from '@/src/saved/store'
 import { useAppReady } from '@/src/state/use-app-ready'
 import { colors } from '@/src/theme/tokens'
 
 void SplashScreen.preventAutoHideAsync()
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+// A price is for right now: without a network it should fail and say so, not wait.
+queryClient.setQueryDefaults(['order'], { networkMode: 'always' })
+watchConnection()
 
 export default function RootLayout() {
   const [fontsLoaded, fontsFailed] = useFonts({
@@ -40,6 +46,25 @@ export default function RootLayout() {
         <StatusBar style="dark" />
       </QueryClientProvider>
     </GestureHandlerRootView>
+  )
+}
+
+/** Catches whatever breaks on any screen. */
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <CrashScreen
+      onRetry={() => {
+        // Whatever broke the screen may be in the data or on the screen itself, so start over without both.
+        useSaved.getState().forget()
+        queryClient.clear()
+        try {
+          router.replace('/')
+        } catch {
+          // No navigation to go back to yet. A retry starts at the beginning anyway.
+        }
+        void retry()
+      }}
+    />
   )
 }
 

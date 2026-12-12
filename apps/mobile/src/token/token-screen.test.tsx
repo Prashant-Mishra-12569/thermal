@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native'
 import { Linking } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import TokenScreen from '@/app/token/[mint]'
 import { ApiError } from '@/src/api/errors'
 import type { TokenBundle } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
+import { useSaved } from '@/src/saved/store'
 import { useApp } from '@/src/state/app-store'
 
 vi.mock('expo-image', () => ({ Image: () => null }))
@@ -55,10 +56,12 @@ beforeEach(() => {
   client = new QueryClient()
   nav.params = { mint: MINT }
   useApp.setState({ session: null, window: '24h', scope: 'near', area: { source: 'shared', cell: 'CELL' } })
+  useSaved.setState({ heat: [], tokens: [], trending: null })
   fake.token.mockResolvedValue(BUNDLE)
 })
 afterEach(async () => {
   await cleanup()
+  onlineManager.setOnline(true)
   client.clear()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -136,6 +139,34 @@ describe('token sheet', () => {
     await act(async () => useApp.setState({ session: { address: 'A', tier: 'wallet' } }))
     await fireEvent.press(screen.getByRole('button', { name: 'Buy JTO' }))
     expect(nav.router.push).toHaveBeenLastCalledWith({ pathname: '/buy/[mint]', params: { mint: MINT } })
+  })
+
+  it('shows the saved copy at once, but never lets anyone buy on it', async () => {
+    useSaved.getState().keepToken({ ...BUNDLE, updatedAt: NOW - 7200 })
+    let answer: (bundle: TokenBundle) => void = () => undefined
+    fake.token.mockReturnValue(new Promise<TokenBundle>((resolve) => (answer = resolve)))
+    const screen = await open()
+    expect(screen.getByText('$0.8421')).toBeTruthy()
+    expect(screen.getByText(copy.common.updated('2 hours ago'))).toBeTruthy()
+    // Counted for another area or time, so it is not shown as if it were now.
+    expect(screen.queryByText(/buyers/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Buy JTO', disabled: true })).toBeTruthy()
+    await act(async () => answer(BUNDLE))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)))
+    expect(screen.getByRole('button', { name: 'Buy JTO', disabled: false })).toBeTruthy()
+    expect(screen.queryByText(/^Updated/)).toBeNull()
+  })
+
+  it('opens offline when it was seen before, and says so when it was not', async () => {
+    onlineManager.setOnline(false)
+    const empty = await open()
+    expect(empty.getByText(copy.states.offlineBody)).toBeTruthy()
+    await cleanup()
+    useSaved.getState().keepToken(BUNDLE)
+    const screen = await open()
+    expect(screen.getByLabelText(copy.states.offline('4 min ago'))).toBeTruthy()
+    expect(screen.getByText('You can sell it')).toBeTruthy()
+    expect(fake.token).not.toHaveBeenCalled()
   })
 
   it('goes to the start when it was opened from a link', async () => {

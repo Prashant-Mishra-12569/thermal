@@ -40,11 +40,8 @@ export default function Connect() {
       return
     }
     useApp.getState().signedIn({ address: result.address, tier: result.tier })
-    // The server remembers ghost mode from before, so show the real setting.
-    void api.me.get().then(
-      (me) => useApp.getState().setGhost(me.ghost),
-      () => undefined,
-    )
+    // The server remembers ghost mode and area size from before, so show the real settings.
+    void api.me.get().then(useApp.getState().applyMe, () => undefined)
     void queryClient.invalidateQueries()
     if (buying) router.dismissTo({ pathname: '/buy/[mint]', params: { mint: buying } })
     else router.replace('/welcome')

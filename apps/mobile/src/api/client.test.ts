@@ -216,6 +216,21 @@ describe('requests', () => {
   })
 })
 
+describe('heat', () => {
+  const HEAT = { cells: [], hot: [], people: null, area: 'all', updatedAt: 1 }
+  const ask = (body: unknown) => setup(async () => json(body)).api.heat({ scope: 'all', window: '24h', zoom: 5 })
+
+  it('says where the numbers come from, when the server does', async () => {
+    expect(await ask(HEAT)).not.toHaveProperty('source')
+    const sample = { source: 'seeker-sample', sampleSize: 150 }
+    expect(await ask({ ...HEAT, ...sample })).toMatchObject(sample)
+  })
+
+  it('refuses a source it does not know, so it is never shown as people on Thermal', async () => {
+    expect((await rejection(ask({ ...HEAT, source: 'other' }))).code).toBe('BAD_RESPONSE')
+  })
+})
+
 describe('sessions', () => {
   it('clears the session on a 401', async () => {
     const { api, storage, onSessionExpired } = setup(async () => failure(401, 'UNAUTHORIZED'))
