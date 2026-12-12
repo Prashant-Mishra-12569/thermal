@@ -5,6 +5,8 @@ import type { Logger } from '../lib/logger.js';
 
 const TIMEOUT_MS = 8_000;
 const MINT_CACHE_MS = 60 * 60_000;
+/** Every call here only reads, so asking again is safe. Short pauses get past a busy second. */
+const RETRY_AFTER_MS = [250, 750];
 
 export interface MintInfo {
   decimals: number;
@@ -89,12 +91,21 @@ export function createChain({ rpcUrl, logger, now, timeoutMs = TIMEOUT_MS }: Cha
   type Rpc = NonNullable<typeof rpc>;
 
   async function ask<T>(call: string, run: (rpc: Rpc, options: { abortSignal: AbortSignal }) => Promise<T>): Promise<T> {
-    try {
-      if (!rpc) throw new Error('HELIUS_RPC_URL is not set');
-      return await run(rpc, { abortSignal: AbortSignal.timeout(timeoutMs) });
-    } catch (err) {
-      logger.warn('solana rpc failed', { call, name: err instanceof Error ? err.name : 'unknown' });
-      throw new ChainError(call);
+    // One limit for all tries together, so a retry never makes the app wait longer.
+    const abortSignal = AbortSignal.timeout(timeoutMs);
+    for (let tries = 0; ; tries++) {
+      try {
+        if (!rpc) throw new Error('HELIUS_RPC_URL is not set');
+        return await run(rpc, { abortSignal });
+      } catch (err) {
+        const pause = RETRY_AFTER_MS[tries];
+        if (rpc && pause !== undefined && !abortSignal.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, pause));
+          continue;
+        }
+        logger.warn('solana rpc failed', { call, name: err instanceof Error ? err.name : 'unknown' });
+        throw new ChainError(call);
+      }
     }
   }
 

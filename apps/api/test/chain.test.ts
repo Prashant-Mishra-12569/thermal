@@ -87,6 +87,16 @@ describe('chain service', () => {
     await expect(make().getHolderKinds([wallet])).rejects.toThrow('Solana RPC failed');
   });
 
+  it('asks again when the first answer is an error', async () => {
+    let busy = 2;
+    replies.getBalance = () => value(7);
+    const real = replies.getBalance;
+    Object.defineProperty(replies, 'getBalance', { configurable: true, enumerable: true, get: () => (busy-- > 0 ? undefined : real) });
+    replies.getTokenAccountsByOwner = () => value([]);
+    expect((await make().getBalances(wallet)).sol).toBe(7n);
+    expect(methods.filter((m) => m === 'getBalance')).toHaveLength(3);
+  });
+
   it('knows what is not a token', async () => {
     for (const reply of [
       value(null),
