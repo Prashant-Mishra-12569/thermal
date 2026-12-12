@@ -3,15 +3,16 @@ import { HTTPException } from 'hono/http-exception';
 import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
-import type { Db } from './db/types.js';
+import { DEFAULT_APP_DOMAIN } from './config.js';
 import { ApiError, codeForStatus, errorBody } from './lib/errors.js';
 import { consoleLogger, errorFields, type Logger } from './lib/logger.js';
+import { authRoutes, type AuthDeps } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
+import { meRoutes } from './routes/me.js';
 import { VERSION } from './version.js';
 
-export interface AppDeps {
-  db?: Db;
-  logger?: Logger;
+/** Sign-in needs db, coingecko, solana and jwtSecret; without them its routes answer 503. */
+export interface AppDeps extends Partial<AuthDeps> {
   version?: string;
 }
 
@@ -36,6 +37,21 @@ export function createApp(deps: AppDeps = {}): Hono {
   app.use('*', secureHeaders());
 
   app.route('/v1', healthRoutes({ version: deps.version ?? VERSION, db: deps.db }));
+
+  const { db, coingecko, solana, jwtSecret } = deps;
+  if (db && coingecko && solana && jwtSecret) {
+    const now = deps.now ?? Date.now;
+    const appDomain = deps.appDomain ?? DEFAULT_APP_DOMAIN;
+    const onSignIn = deps.onSignIn ?? (() => {});
+    app.route('/v1', authRoutes({ db, coingecko, solana, jwtSecret, appDomain, logger: log, now, onSignIn }));
+    app.route('/v1', meRoutes({ db, jwtSecret, now }));
+  } else {
+    const unavailable = () => {
+      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Sign-in is not available: the server is not fully set up.');
+    };
+    app.all('/v1/auth/*', unavailable);
+    app.all('/v1/me', unavailable);
+  }
 
   app.notFound((c) => c.json(errorBody('NOT_FOUND', 'Route not found'), 404));
 

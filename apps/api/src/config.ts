@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const DEFAULT_APP_DOMAIN = 'thermal-app.pages.dev';
+
 // Empty strings (e.g. copied from .env.example) count as unset.
 const optionalString = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
@@ -15,7 +17,7 @@ const schema = z.object({
     z.coerce.number().int().min(1).max(65535).default(8787),
   ),
   DATABASE_URL: optionalString,
-  APP_DOMAIN: withDefault('thermal-app.pages.dev'),
+  APP_DOMAIN: withDefault(DEFAULT_APP_DOMAIN),
   CG_BASE: withDefault('https://pro-api.coingecko.com/api/v3'),
   COINGECKO_API_KEY: optionalString,
   JUPITER_API_KEY: optionalString,

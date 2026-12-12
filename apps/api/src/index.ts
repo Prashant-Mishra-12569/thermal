@@ -1,18 +1,42 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { describeConfig, loadConfig } from './config.js';
+import { deleteExpiredNonces } from './db/nonces.js';
 import { createPostgresDb } from './db/postgres.js';
 import type { Db } from './db/types.js';
 import { loadDotEnv } from './env.js';
 import { Scheduler } from './jobs/scheduler.js';
+import { TtlCache } from './lib/cache.js';
 import { consoleLogger as log, errorFields } from './lib/logger.js';
+import { createCoinGecko } from './services/coingecko.js';
+import { createSolana } from './services/solana.js';
 import { VERSION } from './version.js';
 
 loadDotEnv();
 const config = loadConfig();
 const db: Db | undefined = config.DATABASE_URL ? createPostgresDb(config.DATABASE_URL) : undefined;
 const scheduler = new Scheduler(log);
-const app = createApp({ ...(db ? { db } : {}), logger: log });
+const app = createApp({
+  db,
+  logger: log,
+  coingecko: createCoinGecko({
+    baseUrl: config.CG_BASE,
+    apiKey: config.COINGECKO_API_KEY,
+    logger: log,
+    cache: new TtlCache(),
+  }),
+  solana: createSolana({ rpcUrl: config.HELIUS_RPC_URL, logger: log }),
+  jwtSecret: config.JWT_SECRET,
+  appDomain: config.APP_DOMAIN,
+});
+
+const missing = (['DATABASE_URL', 'JWT_SECRET', 'COINGECKO_API_KEY', 'HELIUS_RPC_URL'] as const).filter((k) => !config[k]);
+if (missing.length) log.warn('sign-in is off or limited: variables not set', { missing });
+if ((config.JWT_SECRET?.length ?? 32) < 32) log.warn('JWT_SECRET is short: use at least 32 random characters');
+
+if (db) {
+  scheduler.register('nonce-cleanup', 60 * 60 * 1000, () => deleteExpiredNonces(db, Math.floor(Date.now() / 1000)));
+}
 
 const server = serve({ fetch: app.fetch, port: config.PORT, hostname: '0.0.0.0' }, (info) => {
   log.info('thermal-api listening', { version: VERSION, port: info.port, config: describeConfig(config) });
