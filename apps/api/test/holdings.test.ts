@@ -153,8 +153,20 @@ describe('the job', () => {
 });
 
 it('does not guess when the list is cut or an amount is missing', async () => {
-  const read = async (reply: unknown) => [...(await readHoldings({ cg: async () => reply } as never, 'W', ['A', 'B'])).values()];
+  const read = async (reply: unknown) => [
+    ...(await readHoldings({ cg: async () => reply } as never, 'W', ['A', 'B'])).amounts.values(),
+  ];
   expect(await read(answer({ A: '1.5' }))).toEqual([1.5, 0]);
-  expect(await read(answer({ A: '1.5' }, 140))).toEqual([1.5, null]);
+  expect(await read(answer({ A: '1.5' }, 999))).toEqual([1.5, null]);
   expect(await read(answer({ A: null }))).toEqual([null, 0]);
+});
+
+it('reads on for wallets with more tokens than fit on a page, but not without end', async () => {
+  const pages = [answer({ X: '1' }, 3), answer({ Y: '2' }, 3), answer({ A: '7' }, 3)];
+  const cg = vi.fn(async ({ query }: { query: { page: number } }) => pages[query.page - 1]);
+  const { amounts, pages: read } = await readHoldings({ cg } as never, 'W', ['A', 'B']);
+  expect([...amounts.values(), read]).toEqual([7, 0, 3]);
+  // Found on the first page: nothing more to ask.
+  cg.mockClear();
+  expect((await readHoldings({ cg } as never, 'W', ['X'])).pages).toBe(1);
 });

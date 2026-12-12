@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { listHoldingChecks, saveHoldings } from '../db/holdings.js';
-import { takeCredit } from '../db/pulse.js';
+import { chargeCredits, takeCredit } from '../db/pulse.js';
 import type { Db } from '../db/types.js';
 import type { Logger } from '../lib/logger.js';
 import { CoinGeckoError, type CoinGeckoService } from '../services/coingecko.js';
@@ -16,9 +16,11 @@ export const HOLDING_MAX_AGE = 8 * 60 * MINUTE;
 const MOST_PER_RUN = 40;
 const CONCURRENCY = 3;
 const MAX_FAILURES = 5;
-/** One call is one credit, so at most about 45,000 a month, however many people there are. */
+/** One page is one credit, so at most about 45,000 a month, however many people there are. */
 const BUDGET = { max: 600, perDay: 1500 };
 const PER_PAGE = 100;
+/** People with hundreds of tokens exist. The rest of their list is worth next to nothing. */
+const MAX_PAGES = 3;
 
 const balancesSchema = z.object({
   data: z.object({
@@ -29,28 +31,43 @@ const balancesSchema = z.object({
   }),
 });
 
-/** How much of each token the wallet has. Null when the answer does not say. */
+export interface Holdings {
+  /** How much of each token the wallet has. Null when the answer does not say. */
+  amounts: Map<string, number | null>;
+  /** Calls made, 1 credit each. */
+  pages: number;
+}
+
 export async function readHoldings(
   coingecko: Pick<CoinGeckoService, 'cg'>,
   wallet: string,
   mints: readonly string[],
-): Promise<Map<string, number | null>> {
-  const { data } = await coingecko.cg({
-    path: '/onchain/wallets/{address}/balances',
-    params: { address: wallet },
-    query: { networks: 'solana', per_page: PER_PAGE },
-    schema: balancesSchema,
+): Promise<Holdings> {
+  const found = new Map<string, number | null>();
+  let seen = 0;
+  let pages = 0;
+  let total = 0;
+  do {
+    pages++;
+    const { data } = await coingecko.cg({
+      path: '/onchain/wallets/{address}/balances',
+      params: { address: wallet },
+      query: { networks: 'solana', per_page: PER_PAGE, page: pages },
+      schema: balancesSchema,
+    });
+    const { balances, total_holdings } = data.attributes;
+    for (const b of balances) found.set(b.address, b.balance == null ? null : Number(b.balance));
+    total = total_holdings;
+    seen += balances.length;
+    if (!balances.length) break;
+  } while (pages < MAX_PAGES && seen < total && mints.some((mint) => !found.has(mint)));
+  // A token that is not on a complete list is gone. On a longer list than we read, we cannot tell.
+  const missing = seen >= total ? 0 : null;
+  const amounts = mints.map((mint): [string, number | null] => {
+    const amount = found.has(mint) ? found.get(mint)! : missing;
+    return [mint, Number.isFinite(amount) ? amount : null];
   });
-  const { balances, total_holdings: total } = data.attributes;
-  const found = new Map(balances.map((b) => [b.address, b.balance == null ? null : Number(b.balance)]));
-  // A token that is not on a complete list is gone. With more tokens than fit, we cannot tell.
-  const missing = total <= balances.length ? 0 : null;
-  return new Map(
-    mints.map((mint) => {
-      const amount = found.has(mint) ? found.get(mint)! : missing;
-      return [mint, Number.isFinite(amount) ? amount : null];
-    }),
-  );
+  return { amounts: new Map(amounts), pages };
 }
 
 export interface HoldingsDeps {
@@ -84,7 +101,9 @@ export function createHoldings({ db, coingecko, logger, now = Date.now }: Holdin
           return;
         }
         try {
-          await saveHoldings(db, next.wallet, await readHoldings(coingecko, next.wallet, next.mints), nowSec());
+          const { amounts, pages } = await readHoldings(coingecko, next.wallet, next.mints);
+          await chargeCredits(db, 'holding', pages - 1);
+          await saveHoldings(db, next.wallet, amounts, nowSec());
           count.saved++;
         } catch (err) {
           if (!(err instanceof CoinGeckoError)) throw err;

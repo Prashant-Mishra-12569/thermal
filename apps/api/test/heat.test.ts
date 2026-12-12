@@ -24,6 +24,7 @@ const EDGE = gridRing(HOME, 2).find((c) => cellToParent(c, 6) !== PARENT)!;
 const BEYOND = gridRing(HOME, 3)[0]!;
 const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
+const RAY = '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R';
 
 let db: Db;
 let clock: number;
@@ -213,11 +214,11 @@ describe('GET /v1/heat', () => {
   it('uses the time window', async () => {
     await people(3, HOME, [BONK], {}, 30 * 60);
     await people(3, HOME, [JUP], {}, 5 * HOUR);
-    await people(3, HOME, [WSOL_MINT], {}, 3 * 24 * HOUR);
+    await people(3, HOME, [RAY], {}, 3 * 24 * HOUR);
     const mints = async (w: string) => (await near(`&window=${w}`)).body.hot.map((t: any) => t.mint).sort();
     expect(await mints('1h')).toEqual([BONK]);
     expect(await mints('24h')).toEqual([BONK, JUP].sort());
-    expect(await mints('7d')).toEqual([BONK, JUP, WSOL_MINT].sort());
+    expect(await mints('7d')).toEqual([BONK, JUP, RAY].sort());
   });
 
   it('gives a trend only with at least 6 buyers', async () => {
@@ -264,11 +265,20 @@ describe('GET /v1/heat', () => {
     await near();
     expect(cg.calls.map((u) => u.pathname.split('/solana/')[1]!.split('/').slice(0, 2).join('/'))).toEqual([
       'tokens/multi',
-      `token_price/${[BONK, JUP].sort().join('%2C')}`,
+      `token_price/${[WSOL_MINT, ...[BONK, JUP].sort()].join('%2C')}`,
     ]);
     later();
     await near();
     expect(cg.calls).toHaveLength(3);
+  });
+
+  it('leaves out dollars and staked SOL, known or new', async () => {
+    const known = 'JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD';
+    cg.tokens.set(WSOL_MINT, { name: 'SOL', symbol: 'SOL', image: 'https://img.test/s.png', price: '58', change: '1' });
+    cg.tokens.set(RAY, { name: 'New Dollar', symbol: 'NEWD', image: 'https://img.test/d.png', price: '1.001', change: '0.02' });
+    cg.tokens.set(JUP, { name: 'New Staked SOL', symbol: 'newSOL', image: 'https://img.test/n.png', price: '61.5', change: '1' });
+    await people(3, HOME, [BONK, RAY, JUP, known]);
+    expect((await near()).body.hot.map((t: any) => t.mint)).toEqual([BONK]);
   });
 
   it('rejects bad input', async () => {

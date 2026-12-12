@@ -1,12 +1,15 @@
 import {
   computeCellHeat,
+  isExcludedMint,
   isInWindow,
+  isParked,
   K_ANON,
   kFilterCells,
   kFilterTokens,
   rankTokens,
   rollupCells,
   windowSeconds,
+  WSOL_MINT,
   type BuyEvent,
   type HeatWindow,
   type PresentWallet,
@@ -28,6 +31,8 @@ import type { MarketService, TokenDetails } from './market.js';
 const CACHE_MS = 60_000;
 const TOP_CACHE_MS = 5 * 60_000;
 const MAX_HOT = 20;
+/** Looked up as well, to fill the places of those left out. */
+const SPARE = 10;
 const TOP_HOT = 3;
 const NEAR_RINGS = 2;
 /** Thermal's own people fill "All Seekers" as soon as they have this many tokens to show. */
@@ -299,7 +304,7 @@ export function summarise(view: HeatView, scope: HeatScope, window: HeatWindow, 
     // By id: the order by heat would say more than the rounded value.
     .sort((a, b) => (a.id < b.id ? -1 : 1));
 
-  const hot = rankPeople(view, chosen, window).slice(0, MAX_HOT);
+  const hot = rankPeople(view, chosen, window).slice(0, MAX_HOT + SPARE);
 
   return { cells, hot, people: chosen.people.size >= K_ANON ? chosen.people.size : null };
 }
@@ -392,13 +397,20 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
     return { updatedAt, asOf, weekAgo: asOf - windowSeconds('7d') };
   };
 
-  async function withDetails(hot: readonly TokenCount[]): Promise<HotToken[]> {
-    const details = await market.getTokens(hot.map((t) => t.mint));
-    return hot.map(({ mint, ...rest }) => ({
-      mint,
-      ...(details.get(mint) ?? { symbol: null, name: null, image: null, price: null, change24h: null }),
-      ...rest,
-    }));
+  /** The hottest, with names and prices. Dollars and staked SOL are left out: nobody bets on those. */
+  async function withDetails(ranked: readonly TokenCount[]): Promise<HotToken[]> {
+    const candidates = ranked.filter((t) => !isExcludedMint(t.mint)).slice(0, MAX_HOT + SPARE);
+    if (!candidates.length) return [];
+    const details = await market.getTokens([WSOL_MINT, ...candidates.map((t) => t.mint)]);
+    const solPrice = details.get(WSOL_MINT)?.price ?? null;
+    return candidates
+      .map(({ mint, ...rest }) => ({
+        mint,
+        ...(details.get(mint) ?? { symbol: null, name: null, image: null, price: null, change24h: null }),
+        ...rest,
+      }))
+      .filter((t) => !isParked(t, solPrice))
+      .slice(0, MAX_HOT);
   }
 
   const currentView = () =>
@@ -427,7 +439,7 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
     const result = (async () => {
       const own = answer(view, scope, window, res);
       const useSample = scope.scope === 'all' && showSample(own.hot.length, sample.hot[window].length);
-      const hot = useSample ? sample.hot[window].slice(0, MAX_HOT) : own.hot;
+      const hot = useSample ? sample.hot[window] : own.hot;
       return {
         ...(useSample ? { source: 'seeker-sample' as const, sampleSize: sample.size } : { source: 'community' as const }),
         cells: useSample ? [] : own.cells,
@@ -453,7 +465,7 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
     return {
       source: 'community',
       cells: [],
-      hot: await withDetails(view.hot[window].slice(0, MAX_HOT)),
+      hot: await withDetails(view.hot[window]),
       people: view.people,
       area: 'room',
       updatedAt,

@@ -3,6 +3,7 @@ import {
   assertBuyWithinCap,
   BuyLimitError,
   isExcludedMint,
+  isParked,
   K_ANON,
   MAX_BUY_USD,
   MIN_BUY_USD,
@@ -30,6 +31,29 @@ describe('mints', () => {
   it('keeps SKR, and knows the decimals', () => {
     expect(isExcludedMint(SKR_MINT)).toBe(false);
     expect([SKR_DECIMALS, USDC_DECIMALS, SOL_DECIMALS]).toEqual([6, 6, 9]);
+  });
+});
+
+describe('isParked', () => {
+  const token = (symbol: string | null, price: number | null, change24h: number | null = 0.1) => ({ symbol, price, change24h });
+
+  it('knows a dollar by its price', () => {
+    expect(isParked(token('NEWD', 1.0004), 58)).toBe(true);
+    expect(isParked(token('NEWD', 0.985, -0.4), null)).toBe(true);
+  });
+
+  it('does not take a coin that happens to cost a dollar for one', () => {
+    expect(isParked(token('RAY', 1.01, 6.2), 58)).toBe(false);
+    expect(isParked(token('RAY', 1.01, null), 58)).toBe(false);
+    expect(isParked(token('RAY', 1.12), 58)).toBe(false);
+  });
+
+  it('knows staked SOL by name and price together', () => {
+    expect(isParked(token('JupSOL', 70.9), 58)).toBe(true);
+    expect(isParked(token('BabySOL', 0.002), 58)).toBe(false);
+    expect(isParked(token('GEOD(SOL)', 0.18), 58)).toBe(false);
+    expect(isParked(token('JupSOL', 70.9), null)).toBe(false);
+    expect(isParked(token(null, null), 58)).toBe(false);
   });
 });
 
