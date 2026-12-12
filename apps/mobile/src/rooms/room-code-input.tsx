@@ -74,6 +74,16 @@ const styles = StyleSheet.create({
   cells: { flexDirection: 'row', justifyContent: 'space-between' },
   cell: { alignItems: 'center', height: H, justifyContent: 'center', width: W },
   letter: { color: colors.ink, fontFamily: fonts.mono, fontSize: 24 },
-  // See-through, not hidden: it still takes touches, pasting and the screen reader.
-  input: { color: 'transparent', height: H, left: 0, position: 'absolute', right: 0, top: 0 },
+  // Nearly see-through, not hidden: it still takes touches, pasting and the screen reader. A word the keyboard is
+  // still working on ignores the text colour, so that alone is not enough.
+  input: {
+    color: 'transparent',
+    fontSize: 1,
+    height: H,
+    left: 0,
+    opacity: 0.02,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
 })
