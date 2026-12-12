@@ -5,20 +5,25 @@ import {
   tokenInfoResponseSchema,
   toNumber,
   topHoldersResponseSchema,
+  usdToBaseUnits,
+  USDC_MINT,
+  WSOL_MINT,
   type HeatWindow,
+  type HolderSplit,
   type LiquidityEvent,
   type SafetyCheck,
-  type SafetyCheckId,
+  type TestSale,
   type TokenInfo,
-  type TopHolder,
   type Verdict,
 } from '@thermal/shared';
 import { z } from 'zod';
 import { TtlCache } from '../lib/cache.js';
 import { PartCache } from '../lib/parts.js';
+import { FixedWindowLimiter } from '../lib/ratelimit.js';
 import type { ChainService } from './chain.js';
 import { CoinGeckoError, type CoinGeckoService } from './coingecko.js';
 import type { HeatScope, HeatService, LocalStats } from './heat.js';
+import { JupiterError, type JupiterService } from './jupiter.js';
 import type { MarketService, TokenDetails } from './market.js';
 
 const MINUTE = 60_000;
@@ -27,9 +32,9 @@ const DAY = 24 * HOUR;
 const DAY_SEC = 86_400;
 const EVENTS_PER_PAGE = 50;
 const TRADE_SAMPLE = 300;
-
-/** Without these, a card with only green lines would promise more than was checked. */
-const NEEDED_FOR_HEALTHY: readonly SafetyCheckId[] = ['mint_authority', 'freeze_authority', 'top_holders', 'liquidity'];
+const TEST_SALE_USD = 10;
+/** Our Jupiter key allows 60 calls a minute for everyone. Buyers need most of them. */
+const TEST_SALES_PER_MINUTE = 15;
 
 export interface TokenBundle {
   token: TokenDetails & { mint: string; decimals: number | null };
@@ -131,18 +136,21 @@ export interface TokenDeps {
   coingecko: Pick<CoinGeckoService, 'cg'>;
   market: Pick<MarketService, 'getTokens'>;
   heat: Pick<HeatService, 'token'>;
-  chain: Pick<ChainService, 'getMint'>;
+  chain: Pick<ChainService, 'getMint' | 'getHolderKinds'>;
+  jupiter: Pick<JupiterService, 'order'>;
   /** Epoch ms. */
   now: () => number;
   waitMs?: number;
 }
 
-export function createTokens({ coingecko, market, heat, chain, now, waitMs }: TokenDeps): TokenService {
+export function createTokens({ coingecko, market, heat, chain, jupiter, now, waitMs }: TokenDeps): TokenService {
   const part = <T>(freshMs: number, keepMs: number) => new PartCache<T>({ freshMs, keepMs, now, ...(waitMs ? { waitMs } : {}) });
   /** `null` inside a part means "CoinGecko does not know this token". */
   const tokens = part<TokenPart | null>(MINUTE, 15 * MINUTE);
   const infos = part<TokenInfo>(HOUR, DAY);
-  const holders = part<TopHolder[]>(HOUR, DAY);
+  const holders = part<HolderSplit | null>(HOUR, DAY);
+  const sales = part<TestSale>(10 * MINUTE, 15 * MINUTE);
+  const saleBudget = new FixedWindowLimiter({ limit: TEST_SALES_PER_MINUTE, windowMs: MINUTE, now });
   const histories = part<{ oldest: string | null; dexNames: Map<string, string> }>(DAY, 7 * DAY);
   const charts = part<{ t: number; p: number }[]>(5 * MINUTE, HOUR);
   const events = part<LiquidityEvent[]>(15 * MINUTE, HOUR);
@@ -187,6 +195,7 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
       return data.attributes;
     });
 
+  /** Null when a share or address is missing: a gap would make the total look safer than it is. */
   const topHolders = (mint: string) =>
     holders.get(mint, async () => {
       const { data } = await coingecko.cg({
@@ -195,7 +204,39 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
         query: { holders: 10 },
         schema: topHoldersResponseSchema,
       });
-      return data.attributes.holders;
+      const list = data.attributes.holders.slice(0, 10).flatMap(({ address, percentage, label }) => {
+        const share = toNumber(percentage);
+        return address && share !== null ? [{ address, share, label }] : [];
+      });
+      if (!list.length || list.length < Math.min(10, data.attributes.holders.length)) return null;
+      const kinds = await chain.getHolderKinds(list.map((h) => h.address));
+      const split: HolderSplit = { wallets: 0, vaults: 0 };
+      list.forEach(({ share, label }, i) => {
+        if (label === 'LP' || kinds[i] === 'pool') return;
+        split[kinds[i] === 'vault' ? 'vaults' : 'wallets'] += share;
+      });
+      return split;
+    });
+
+  /** What a small sale would bring in right now. Only asks for a price; nothing is traded. */
+  const testSale = (mint: string, price: number, decimals: number) =>
+    sales.get(mint, async () => {
+      if (!saleBudget.hit('all').allowed) throw new Error('no test sales left this minute');
+      try {
+        const quote = await jupiter.order({
+          inputMint: mint,
+          outputMint: mint === WSOL_MINT ? USDC_MINT : WSOL_MINT,
+          amount: usdToBaseUnits(TEST_SALE_USD, price, decimals),
+        });
+        const { inUsdValue, outUsdValue, priceImpact } = quote;
+        const kept = inUsdValue && outUsdValue != null ? outUsdValue / inUsdValue : priceImpact == null ? null : 1 + priceImpact / 100;
+        if (kept === null) throw new Error('no value in the quote');
+        // A hair over the market price is rounding, not a gift.
+        return { usd: TEST_SALE_USD, backUsd: TEST_SALE_USD * Math.min(1, Math.max(0, kept)) };
+      } catch (err) {
+        if (err instanceof JupiterError && err.code === 'REFUSED') return 'no_route';
+        throw err;
+      }
     });
 
   /** The token page lists only 3 pools, often newer than the token. This list has 20. */
@@ -282,10 +323,13 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
       const pool = t?.value?.pool ?? null;
 
       const infoPart = info(mint);
-      const [i, tokenInfo, h, past, c, e, sample, prices, local] = await Promise.all([
+      const { price, decimals } = t?.value?.details ?? { price: null, decimals: null };
+      const [i, tokenInfo, onChain, h, sale, past, c, e, sample, prices, local] = await Promise.all([
         infoPart,
         infoPart.then((p) => withAuthorities(mint, p?.value)),
-        infoPart.then((p) => (p?.value.holders?.distribution_percentage?.top_10 == null ? topHolders(mint) : null)),
+        chain.getMint(mint).catch(() => null),
+        topHolders(mint),
+        price && decimals !== null ? testSale(mint, price, decimals) : null,
         history(mint),
         pool && chart(mint, pool.address),
         pool && removals(pool),
@@ -303,7 +347,10 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
       const card = buildSafetyCard({
         now: nowSec,
         tokenInfo,
-        topHolders: h?.value ?? null,
+        holders: h?.value ?? null,
+        powers: onChain?.powers ?? null,
+        sale: sale?.value ?? null,
+        change24h: listed?.change24h ?? null,
         pool: pool && {
           address: pool.address,
           reserve_in_usd: pool.depth,
@@ -313,7 +360,6 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
         liquidityEvents: e?.value ?? null,
         trades: sample?.value ?? null,
       });
-      const complete = NEEDED_FOR_HEALTHY.every((id) => card.checks.some((check) => check.id === id));
 
       const points = c?.value.filter((p) => p.t > nowSec - DAY_SEC) ?? [];
       return {
@@ -329,7 +375,7 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
         chart: points.length ? points : null,
         local,
         safety: {
-          verdict: card.verdict === 'healthy' && !complete ? 'careful' : card.verdict,
+          verdict: card.verdict,
           checks: card.checks,
           someUnavailable: card.someUnavailable,
         },
@@ -339,7 +385,7 @@ export function createTokens({ coingecko, market, heat, chain, now, waitMs }: To
           url: `https://www.geckoterminal.com/solana/pools/${pool.address}?utm_source=thermal&utm_medium=referral`,
         },
         updatedAt: Math.floor((t?.at ?? now()) / 1000),
-        stale: [t, i, h, past, c, e, sample].some((p) => p?.stale),
+        stale: [t, i, h, sale, past, c, e, sample].some((p) => p?.stale),
       };
     },
   };

@@ -7,6 +7,7 @@ import { signSession } from '../src/lib/session.js';
 import type { Balances, ChainService, LandingState } from '../src/services/chain.js';
 import { createMarket } from '../src/services/market.js';
 import { fakeCoinGecko } from './helpers/coingecko.js';
+import { powersOf } from '../src/services/chain.js';
 import { buildTransaction, decode, fakeJupiter, signTransaction, SIGNATURE } from './helpers/jupiter.js';
 import { captureLogger } from './helpers/log.js';
 import { createTestDb } from './helpers/pglite.js';
@@ -68,7 +69,8 @@ const makeApp = () =>
       coingecko: cg.service,
       jupiter: jup.service,
       chain: {
-        getMint: async (mint) => (mint === NOT_A_TOKEN ? null : { decimals: 5, mintAuthority: null, freezeAuthority: null }),
+        getHolderKinds: async () => [],
+        getMint: async (mint) => (mint === NOT_A_TOKEN ? null : { decimals: 5, mintAuthority: null, freezeAuthority: null, powers: powersOf() }),
         getBalances: async () => balances,
         getLanding: landing,
       },

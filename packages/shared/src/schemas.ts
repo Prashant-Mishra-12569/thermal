@@ -35,6 +35,9 @@ export const poolSchema = z.looseObject({
 
 export const topHolderSchema = z.looseObject({
   rank: z.number().nullish().catch(null),
+  address: text,
+  /** "LP" marks a trading pool. Most accounts have none. */
+  label: text,
   percentage: numeric,
 });
 

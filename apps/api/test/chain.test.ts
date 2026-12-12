@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { SKR_MINT, USDC_MINT } from '@thermal/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ceilUnits, fromBaseUnits } from '../src/lib/amount.js';
-import { createChain } from '../src/services/chain.js';
+import { createChain, powersOf } from '../src/services/chain.js';
 import { SIGNATURE } from './helpers/jupiter.js';
 import { captureLogger } from './helpers/log.js';
 import { createWallet } from './helpers/wallet.js';
@@ -46,10 +46,45 @@ describe('chain service', () => {
   it('reads a token and remembers it', async () => {
     const chain = make();
     replies.getAccountInfo = () => account('spl-token-2022', 'mint', { decimals: 5, mintAuthority: wallet, freezeAuthority: null });
-    const expected = { decimals: 5, mintAuthority: wallet, freezeAuthority: null };
+    const expected = { decimals: 5, mintAuthority: wallet, freezeAuthority: null, powers: powersOf() };
     expect(await chain.getMint(USDC_MINT)).toEqual(expected);
     expect(await chain.getMint(USDC_MINT)).toEqual(expected);
     expect(methods).toHaveLength(1);
+  });
+
+  it('reads what a token allows', async () => {
+    const extensions = [
+      { extension: 'permanentDelegate', state: { delegate: wallet } },
+      { extension: 'transferHook', state: { authority: wallet, programId: null } },
+      { extension: 'defaultAccountState', state: { accountState: 'initialized' } },
+      {
+        extension: 'transferFeeConfig',
+        state: { olderTransferFee: { transferFeeBasisPoints: 100 }, newerTransferFee: { transferFeeBasisPoints: 690 } },
+      },
+    ];
+    replies.getAccountInfo = () => account('spl-token-2022', 'mint', { decimals: 5, extensions });
+    expect((await make().getMint(USDC_MINT))?.powers).toEqual({
+      untradeable: false,
+      canTakeBack: true,
+      transferHook: false,
+      transferFeePct: 6.9,
+    });
+    expect(powersOf([{ extension: 'nonTransferable' }]).untradeable).toBe(true);
+    expect(powersOf([{ extension: 'defaultAccountState', state: { accountState: 'frozen' } }]).untradeable).toBe(true);
+    // A delegate that was given up is no danger.
+    expect(powersOf([{ extension: 'permanentDelegate', state: { delegate: null } }]).canTakeBack).toBe(false);
+  });
+
+  it('tells ordinary wallets from vaults and pools', async () => {
+    const owned = (owner: string) => ({ data: ['', 'base64'], executable: false, lamports: 1, owner, space: 0 });
+    const system = '11111111111111111111111111111111';
+    // Raydium's pool authority: no program owns it, but no one has a key for it either.
+    const offCurve = '5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1';
+    replies.getMultipleAccounts = () =>
+      value([owned(system), null, owned('stakecNP3FpiExZPCgZfqRgumVzi6dNqnfrjwXyTgeH'), owned('whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc'), owned(system)]);
+    expect(await make().getHolderKinds([wallet, wallet, wallet, wallet, offCurve])).toEqual(['wallet', 'wallet', 'vault', 'pool', 'vault']);
+    delete replies.getMultipleAccounts;
+    await expect(make().getHolderKinds([wallet])).rejects.toThrow('Solana RPC failed');
   });
 
   it('knows what is not a token', async () => {

@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js';
 import { migrate } from '../src/db/migrate.js';
 import type { Db } from '../src/db/types.js';
 import { signSession } from '../src/lib/session.js';
-import type { MintInfo } from '../src/services/chain.js';
+import { powersOf, type HolderKind, type MintInfo } from '../src/services/chain.js';
 import { createMarket } from '../src/services/market.js';
 import { poolDepth } from '../src/services/token.js';
 import { fakeCoinGecko } from './helpers/coingecko.js';
@@ -28,6 +28,12 @@ let cg: ReturnType<typeof fakeCoinGecko>;
 let log: ReturnType<typeof captureLogger>;
 let app: ReturnType<typeof createApp>;
 let mintInfo: MintInfo | null;
+let jup: ReturnType<typeof fakeJupiter>;
+let kinds: (HolderKind | 'down')[];
+const HOLDERS = Array.from({ length: 10 }, () => createWallet().address);
+const topHolders = (percentage: string, over: Record<number, object> = {}) => ({
+  data: { attributes: { holders: HOLDERS.map((address, i) => ({ rank: i + 1, address, label: null, percentage, ...over[i] })) } },
+});
 
 beforeAll(async () => {
   ({ db } = await createTestDb());
@@ -63,7 +69,7 @@ const tokenInfo = (over: Record<string, unknown> = {}) => ({
       freeze_authority: 'no',
       gt_score: 88.4,
       developer_holding_percentage: '0.0',
-      holders: { count: 1000, distribution_percentage: { top_10: '20.5' } },
+      holders: { count: 1000, distribution_percentage: { top_10: '99' } },
       ...over,
     },
   },
@@ -77,7 +83,11 @@ beforeEach(async () => {
   clock = Date.parse('2026-12-12T10:00:00Z');
   log = captureLogger();
   cg = fakeCoinGecko(log.logger);
-  mintInfo = { decimals: 5, mintAuthority: null, freezeAuthority: null };
+  mintInfo = { decimals: 5, mintAuthority: null, freezeAuthority: null, powers: powersOf() };
+  kinds = HOLDERS.map(() => 'wallet');
+  jup = fakeJupiter(log.logger);
+  jup.state.prices[BONK] = { usd: 0.0000018, decimals: 5 };
+  route(`/tokens/${BONK}/top_holders`, topHolders('2'));
   cg.tokens.set(BONK, { name: 'Bonk', symbol: 'BONK', image: 'https://img.test/bonk.png', price: '0.0000019', change: '2.36' });
   route(`/tokens/${BONK}`, tokenData([pool('poolA', 100_000), pool('poolB', 900_000), pool('poolC', 300_000)]));
   route(`/tokens/${BONK}/info`, tokenInfo());
@@ -101,9 +111,13 @@ beforeEach(async () => {
     solana: { checkSeekerGenesisToken: async () => null, holdsSkr: async () => false },
     trade: {
       coingecko: cg.service,
-      jupiter: fakeJupiter(log.logger).service,
+      jupiter: jup.service,
       chain: {
         getMint: async () => mintInfo,
+        getHolderKinds: async () => {
+          if (kinds.includes('down')) throw new Error('rpc');
+          return kinds as HolderKind[];
+        },
         getBalances: async () => ({ sol: null, usdc: null, skr: null }),
         getLanding: async () => 'pending',
       },
@@ -160,7 +174,7 @@ describe('GET /v1/token/:mint', () => {
       updatedAt: nowSec(),
       stale: false,
     });
-    expect(res.body.safety.checks).toHaveLength(10);
+    expect(res.body.safety.checks).toHaveLength(11);
     expect(check(res.body, 'liquidity')).toEqual({ id: 'liquidity', level: 'ok', text: '$900k available to trade' });
     // Since the first pool, not the current main one.
     expect(check(res.body, 'pool_age').text).toBe('Started trading 3 years ago');
@@ -231,13 +245,13 @@ describe('GET /v1/token/:mint', () => {
 
   it('asks each part again only after its own time', async () => {
     await get();
-    expect(cg.calls).toHaveLength(8);
+    expect(cg.calls).toHaveLength(9);
     await get();
-    expect(cg.calls).toHaveLength(8);
+    expect(cg.calls).toHaveLength(9);
     // After a minute: the token page and the price.
     clock += 60_000;
     await get();
-    expect(cg.calls).toHaveLength(10);
+    expect(cg.calls).toHaveLength(11);
     clock += 4 * 60_000;
     await get();
     expect(callsTo('/ohlcv/')).toBe(2);
@@ -258,21 +272,66 @@ describe('GET /v1/token/:mint', () => {
 
   it('reads the authorities from the chain when CoinGecko has none', async () => {
     route(`/tokens/${BONK}/info`, tokenInfo({ mint_authority: null, freeze_authority: null }));
-    mintInfo = { decimals: 5, mintAuthority: createWallet().address, freezeAuthority: createWallet().address };
+    mintInfo = { decimals: 5, mintAuthority: createWallet().address, freezeAuthority: createWallet().address, powers: powersOf() };
     const { body } = await get();
     expect([check(body, 'mint_authority').level, check(body, 'freeze_authority').level]).toEqual(['warn', 'risk']);
     expect(body.safety.verdict).toBe('red');
   });
 
-  it('asks for the holders only when token info has no share', async () => {
-    await get();
-    expect(callsTo('/top_holders')).toBe(0);
-    route(`/tokens/${BONK}/info`, tokenInfo({ holders: null }));
-    route(`/tokens/${BONK}/top_holders`, {
-      data: { attributes: { holders: Array.from({ length: 10 }, (_, i) => ({ rank: i + 1, percentage: '7' })) } },
+  it('counts ordinary wallets, names vaults, and leaves pools out', async () => {
+    route(`/tokens/${BONK}/top_holders`, topHolders('6', { 0: { percentage: '40' }, 1: { percentage: '9', label: 'LP' } }));
+    kinds = HOLDERS.map((_, i) => (i === 0 ? 'vault' : i === 2 ? 'pool' : 'wallet'));
+    expect(check((await get()).body, 'top_holders')).toMatchObject({
+      level: 'warn',
+      text: 'The biggest wallets hold 42%. Another 40% sits in staking, locked or team vaults',
     });
+  });
+
+  it('skips the holder check when a share or the chain cannot be read, and is then never healthy', async () => {
+    route(`/tokens/${BONK}/top_holders`, topHolders('2', { 3: { percentage: null } }));
+    const gap = (await get()).body;
+    expect([check(gap, 'top_holders'), gap.safety.verdict]).toEqual([undefined, 'careful']);
+    route(`/tokens/${BONK}/top_holders`, topHolders('2'));
+    kinds = ['down'];
     clock += HOUR * 1000;
-    expect(check((await get()).body, 'top_holders')).toMatchObject({ level: 'risk', text: 'Top 10 wallets hold 70%' });
+    expect(check((await get()).body, 'top_holders')).toBeUndefined();
+  });
+
+  it('tries a sale: asks for a price only, and remembers it', async () => {
+    const { body } = await get();
+    expect(check(body, 'honeypot').level).toBe('ok');
+    const [quote] = jup.orders();
+    expect(quote!.url.searchParams.has('taker')).toBe(false);
+    // $10 of a $0.0000018 token with 5 decimals.
+    expect(Number(quote!.url.searchParams.get('amount')) / 1e5).toBeCloseTo(10 / 0.0000018, -1);
+    await get();
+    expect(jup.calls).toHaveLength(1);
+  });
+
+  it('says so when a sale loses money, has no buyer, or the token can be taken back', async () => {
+    route(`/tokens/${BONK}/info`, tokenInfo({ is_honeypot: 'unknown' }));
+    const next = async () => {
+      clock += 15 * 60_000;
+      return check((await get()).body, 'honeypot');
+    };
+    jup.state.order = { inUsdValue: 10, outUsdValue: 4 };
+    expect(await next()).toMatchObject({ level: 'risk', text: 'Selling loses a lot: $10 would get you only about $4 back' });
+    jup.state.orderReply = { status: 400, body: { errorCode: 5 } };
+    expect((await next()).level).toBe('warn');
+    jup.state.orderReply = { status: 500, body: {} };
+    expect(await next()).toBeUndefined();
+    mintInfo = { ...mintInfo!, powers: { ...powersOf(), canTakeBack: true } };
+    expect((await next()).level).toBe('risk');
+  });
+
+  it('leaves most of the Jupiter limit to buyers', async () => {
+    for (let i = 0; i < 20; i++) {
+      const mint = createWallet().address;
+      route(`/tokens/${mint}`, tokenData([pool('poolB', 900_000)]));
+      jup.state.prices[mint] = { usd: 0.0000018, decimals: 5 };
+      await get('', mint);
+    }
+    expect(jup.calls).toHaveLength(15);
   });
 
   it('reports pulled liquidity', async () => {

@@ -85,6 +85,7 @@ export function fakeJupiter(logger: Logger) {
     if (state.orderReply) return json(state.orderReply);
     const q = Object.fromEntries(url.searchParams) as Record<string, string>;
     const price = state.prices[q.inputMint!]!;
+    const inUsdValue = (Number(q.amount) / 10 ** price.decimals) * price.usd;
     return json({
       status: 200,
       body: {
@@ -93,11 +94,13 @@ export function fakeJupiter(logger: Logger) {
         outputMint: q.outputMint,
         inAmount: q.amount,
         outAmount: '1000000',
-        taker: q.taker,
+        taker: q.taker ?? null,
         router: 'metis',
-        transaction: buildTransaction(q.taker!),
+        // Without a taker, Jupiter only quotes.
+        transaction: q.taker ? buildTransaction(q.taker) : null,
         lastValidBlockHeight: '1000',
-        inUsdValue: (Number(q.amount) / 10 ** price.decimals) * price.usd,
+        inUsdValue,
+        outUsdValue: inUsdValue * 0.997,
         priceImpact: -0.05,
         feeBps: 10,
         signatureFeeLamports: 5000,

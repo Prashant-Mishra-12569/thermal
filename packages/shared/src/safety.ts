@@ -1,7 +1,7 @@
 import { COPY } from './copy';
 import { compactUsd, timeAgo } from './format';
 import { isoToUnix, toNumber } from './parse';
-import type { LiquidityEvent, Pool, TokenInfo, TopHolder } from './schemas';
+import type { LiquidityEvent, Pool, TokenInfo } from './schemas';
 
 export type Verdict = 'healthy' | 'careful' | 'red';
 export type CheckLevel = 'ok' | 'warn' | 'risk';
@@ -13,12 +13,16 @@ export const SAFETY_CHECK_IDS = [
   'top_holders',
   'liquidity',
   'pool_age',
+  'price_move',
   'gt_score',
   'liquidity_pull',
   'creator_share',
   'unusual_trading',
 ] as const;
 export type SafetyCheckId = (typeof SAFETY_CHECK_IDS)[number];
+
+/** Without these, a card with only green lines would promise more than was checked. */
+const NEEDED_FOR_HEALTHY: readonly SafetyCheckId[] = ['mint_authority', 'freeze_authority', 'top_holders', 'liquidity'];
 
 export interface SafetyCheck {
   id: SafetyCheckId;
@@ -34,13 +38,39 @@ export interface SafetyCard {
   someUnavailable: boolean;
 }
 
+/** Who owns the ten largest accounts, in percent of the supply. */
+export interface HolderSplit {
+  /** Ordinary wallets, opened with a private key. Exchanges are in here too. */
+  wallets: number;
+  /** Accounts run by a program: staking, locked supply, shared team vaults. Trading pools are left out. */
+  vaults: number;
+}
+
+/** What the token's own settings allow. */
+export interface TokenPowers {
+  /** It cannot be sent, or new accounts start frozen. */
+  untradeable: boolean;
+  /** Someone can move or burn tokens out of any wallet. */
+  canTakeBack: boolean;
+  /** Custom code runs on every transfer. */
+  transferHook: boolean;
+  /** Percent taken from every transfer. */
+  transferFeePct: number;
+}
+
+/** A live price for selling a little of the token right now. */
+export type TestSale = { usd: number; backUsd: number } | 'no_route';
+
 /** Pass null for any part that failed to load. */
 export interface SafetyInput {
   /** Unix seconds. */
   now: number;
   tokenInfo?: TokenInfo | null;
-  /** Used only when token info has no top_10 share. */
-  topHolders?: readonly TopHolder[] | null;
+  holders?: HolderSplit | null;
+  powers?: TokenPowers | null;
+  sale?: TestSale | null;
+  /** Percent; 12.3 means +12.3%. */
+  change24h?: number | null;
   /** The token's main pool. */
   pool?: Pool | null;
   /** Events of the main pool covering the last 24 h. An empty list means none happened. */
@@ -79,13 +109,30 @@ function wholePct(value: number): string {
   return `${Math.round(Math.min(100, value))}%`;
 }
 
-function checkHoneypot(info: Maybe<TokenInfo>): Result {
-  const value = info?.is_honeypot;
-  if (value === null || value === undefined) return null;
-  const v = String(value).trim().toLowerCase();
-  if (v === 'true' || v === 'yes') return risk(COPY.safety.honeypot);
-  if (v === 'false' || v === 'no') return ok(COPY.safety.canSell);
-  return warn(COPY.safety.sellUnknown);
+const dollars = (value: number) => `$${value.toFixed(2).replace('.00', '')}`;
+
+/**
+ * CoinGecko says "unknown" for practically every Solana token (212 of 217 checked on 12 Dec 2026), so this
+ * also looks at what the token itself allows and at a live price for selling.
+ */
+function checkSelling({ tokenInfo, powers, sale }: SafetyInput): Result {
+  const listed = String(tokenInfo?.is_honeypot ?? '').trim().toLowerCase();
+  if (listed === 'true' || listed === 'yes') return risk(COPY.safety.honeypot);
+  if (powers?.untradeable) return risk(COPY.safety.untradeable);
+  if (powers?.canTakeBack) return risk(COPY.safety.canTakeBack);
+  if (powers && powers.transferFeePct >= 10) return risk(COPY.safety.transferFee(wholePct(powers.transferFeePct)));
+  if (sale === 'no_route') return warn(COPY.safety.noBuyer);
+
+  const back = sale && sale.usd > 0 ? (sale.backUsd / sale.usd) * 100 : null;
+  if (sale && back !== null && back < 70) return risk(COPY.safety.sellLoses(dollars(sale.usd), dollars(sale.backUsd)));
+  if (powers?.transferHook) return warn(COPY.safety.transferHook);
+  if (powers && powers.transferFeePct >= 1) return warn(COPY.safety.transferFee(wholePct(powers.transferFeePct)));
+  // Needs both: a price alone does not show what the token's settings allow.
+  if (sale && back !== null && powers) {
+    const text = COPY.safety.testSale(dollars(sale.usd), dollars(sale.backUsd));
+    return back < 90 ? warn(text) : ok(text);
+  }
+  return listed === 'false' || listed === 'no' ? ok(COPY.safety.canSell) : null;
 }
 
 function checkMint(info: Maybe<TokenInfo>): Result {
@@ -100,27 +147,24 @@ function checkFreeze(info: Maybe<TokenInfo>): Result {
   return state === 'none' ? ok(COPY.safety.freezeNone) : risk(COPY.safety.freezeOpen);
 }
 
-function topTenShare(info: Maybe<TokenInfo>, holders: SafetyInput['topHolders']): number | null {
-  const direct = positive(info?.holders?.distribution_percentage?.top_10);
-  if (direct !== null) return direct;
-  if (!holders || holders.length === 0) return null;
-  const shares: number[] = [];
-  for (const holder of holders) {
-    const share = positive(holder.percentage);
-    // A gap would make the total look safer than it is.
-    if (share === null) return null;
-    shares.push(share);
-  }
-  return shares
-    .sort((a, b) => b - a)
-    .slice(0, 10)
-    .reduce((sum, s) => sum + s, 0);
+/** Old and deep enough that a few big wallets are a smaller danger. */
+function isEstablished(pool: Maybe<Pool>, now: number): boolean {
+  const created = isoToUnix(pool?.pool_created_at);
+  return created !== null && now - created > 30 * DAY && (positive(pool?.reserve_in_usd) ?? 0) > 250_000;
 }
 
-function checkHolders(share: number | null): Result {
-  if (share === null) return null;
-  const text = COPY.safety.topHolders(wholePct(share));
-  return share > 60 ? risk(text) : share >= 30 ? warn(text) : ok(text);
+/**
+ * Judged by ordinary wallets. The plain top-10 share put 38 of 60 established Solana tokens over 60%, mostly
+ * because of staking and locked supply. Vaults are still named, because a team may control them.
+ */
+function checkHolders(holders: Maybe<HolderSplit>, established: boolean): Result {
+  const wallets = positive(holders?.wallets);
+  const vaults = positive(holders?.vaults);
+  if (wallets === null || vaults === null) return null;
+  const text =
+    vaults >= 5 ? COPY.safety.holderSplit(wholePct(wallets), wholePct(vaults)) : COPY.safety.topHolders(wholePct(wallets));
+  if (wallets > 60) return established ? warn(text) : risk(text);
+  return wallets >= 30 || vaults > 50 ? warn(text) : ok(text);
 }
 
 function checkLiquidity(pool: Maybe<Pool>): Result {
@@ -137,6 +181,15 @@ function checkAge(pool: Maybe<Pool>, now: number): Result {
   const age = now - created;
   const text = COPY.safety.age(timeAgo(now, created));
   return age < DAY ? risk(text) : age <= 7 * DAY ? warn(text) : ok(text);
+}
+
+/** Doubled, halved or worse within a day. */
+function checkMove(change24h: Maybe<number>): Result {
+  if (change24h === null || change24h === undefined || !Number.isFinite(change24h)) return null;
+  const pct = `${Math.round(Math.abs(change24h))}%`;
+  if (change24h <= -80) return risk(COPY.safety.fell(pct));
+  if (change24h <= -50) return warn(COPY.safety.fell(pct));
+  return change24h >= 100 ? warn(COPY.safety.jumped(pct)) : ok(COPY.safety.steady);
 }
 
 function checkScore(info: Maybe<TokenInfo>): Result {
@@ -183,22 +236,27 @@ function checkTrading(trades: SafetyInput['trades']): Result {
   return pct >= 10 ? warn(COPY.safety.tradingSomeUnusual) : ok(COPY.safety.tradingNormal);
 }
 
-/** Any red is "red"; two or more amber is "careful". No data at all is never called healthy. */
-export function verdictFor(checks: readonly Pick<SafetyCheck, 'level'>[]): Verdict {
+/**
+ * Any red is "red"; two or more amber is "careful". A token that doubled or halved today is never "healthy",
+ * however good the rest looks. Nor is one that could not be checked at all.
+ */
+export function verdictFor(checks: readonly (Pick<SafetyCheck, 'level'> & { id?: SafetyCheckId })[]): Verdict {
   if (checks.some((c) => c.level === 'risk')) return 'red';
-  const ambers = checks.filter((c) => c.level === 'warn').length;
-  return ambers >= 2 || checks.length === 0 ? 'careful' : 'healthy';
+  const ambers = checks.filter((c) => c.level === 'warn');
+  const wild = ambers.some((c) => c.id === 'price_move');
+  return ambers.length >= 2 || wild || checks.length === 0 ? 'careful' : 'healthy';
 }
 
 export function buildSafetyCard(input: SafetyInput): SafetyCard {
-  const { now, tokenInfo, topHolders, pool, liquidityEvents, trades } = input;
+  const { now, tokenInfo, holders, pool, liquidityEvents, trades, change24h } = input;
   const results: Record<SafetyCheckId, Result> = {
-    honeypot: checkHoneypot(tokenInfo),
+    honeypot: checkSelling(input),
     mint_authority: checkMint(tokenInfo),
     freeze_authority: checkFreeze(tokenInfo),
-    top_holders: checkHolders(topTenShare(tokenInfo, topHolders)),
+    top_holders: checkHolders(holders, isEstablished(pool, now)),
     liquidity: checkLiquidity(pool),
     pool_age: checkAge(pool, now),
+    price_move: checkMove(change24h),
     gt_score: checkScore(tokenInfo),
     liquidity_pull: checkPull(liquidityEvents, pool, now),
     creator_share: checkCreator(tokenInfo),
@@ -210,7 +268,9 @@ export function buildSafetyCard(input: SafetyInput): SafetyCard {
     const result = results[id];
     if (result) checks.push({ id, ...result });
   }
-  const verdict = verdictFor(checks);
+  const complete = NEEDED_FOR_HEALTHY.every((id) => results[id]);
+  const judged = verdictFor(checks);
+  const verdict = judged === 'healthy' && !complete ? 'careful' : judged;
   return {
     verdict,
     verdictLabel: COPY.verdict[verdict],

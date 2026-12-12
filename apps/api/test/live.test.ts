@@ -41,13 +41,16 @@ describe.skipIf(process.env.RUN_LIVE !== '1')('live services', () => {
 
   it('a real token bundle has all its parts', async () => {
     const heat = { token: async () => ({ buyers: null, trend: null, area: 'all' as const }) };
-    const tokens = createTokens({ coingecko, market: createMarket({ coingecko }), heat, chain, now });
+    const jupiter = createJupiter({ apiKey: config.JUPITER_API_KEY, logger: silentLogger });
+    const tokens = createTokens({ coingecko, market: createMarket({ coingecko }), heat, chain, jupiter, now });
     const bundle = await tokens.bundle(BONK, { scope: 'all' }, '24h');
     expect(bundle).toMatchObject({ token: { symbol: expect.stringMatching(/bonk/i), decimals: 5 }, stale: false });
     expect(bundle!.token.price).toBeGreaterThan(0);
     expect(bundle!.chart!.length).toBeGreaterThan(12);
     expect(bundle!.pool).not.toBeNull();
     expect(bundle!.safety.checks.length).toBeGreaterThanOrEqual(8);
+    expect(bundle!.safety.checks.find((c) => c.id === 'honeypot')?.text).toMatch(/^You can sell it: \$10/);
+    expect(bundle!.safety.checks.find((c) => c.id === 'top_holders')?.text).toMatch(/biggest wallets hold/);
     expect(await tokens.bundle(createWallet().address, { scope: 'all' }, '24h')).toBeNull();
   }, 60_000);
 

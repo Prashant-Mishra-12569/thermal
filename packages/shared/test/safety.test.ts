@@ -6,6 +6,8 @@ const NOW = 1_765_500_000;
 const HOUR = 3600;
 const iso = (ago: number) => new Date((NOW - ago) * 1000).toISOString();
 
+const PLAIN = { untradeable: false, canTakeBack: false, transferHook: false, transferFeePct: 0 };
+
 type Info = NonNullable<SafetyInput['tokenInfo']>;
 type PoolInput = NonNullable<SafetyInput['pool']>;
 
@@ -15,12 +17,11 @@ const info = (extra: Partial<Info> = {}): Info => ({
   freeze_authority: 'no',
   gt_score: 80,
   developer_holding_percentage: '1.5',
-  holders: { count: 5000, distribution_percentage: { top_10: '20.5' } },
   ...extra,
 });
 const pool = (extra: Partial<PoolInput> = {}): PoolInput => ({
   reserve_in_usd: '1200000.5',
-  pool_created_at: iso(30 * 24 * HOUR),
+  pool_created_at: iso(60 * 24 * HOUR),
   ...extra,
 });
 const input = (extra: Partial<SafetyInput> = {}): SafetyInput => ({
@@ -29,15 +30,16 @@ const input = (extra: Partial<SafetyInput> = {}): SafetyInput => ({
   pool: pool(),
   liquidityEvents: [],
   trades: { total: 100, anomalous: 0 },
+  holders: { wallets: 20.5, vaults: 1 },
+  powers: PLAIN,
+  sale: { usd: 10, backUsd: 9.97 },
+  change24h: 3.2,
   ...extra,
 });
 const check = (id: SafetyCheckId, extra: Partial<SafetyInput>) => {
   const found = buildSafetyCard(input(extra)).checks.find((c) => c.id === id);
   return found ? [found.level, found.text] : null;
 };
-const top10 = (value: string | null) => ({
-  tokenInfo: info({ holders: { count: 1, distribution_percentage: { top_10: value } } }),
-});
 const remove = (volume: string | null, ago = HOUR) => ({
   kind: 'remove',
   block_timestamp: iso(ago),
@@ -45,9 +47,9 @@ const remove = (volume: string | null, ago = HOUR) => ({
 });
 
 describe('safety checks', () => {
-  it('shows ten green lines for a healthy token', () => {
+  it('shows eleven green lines for a healthy token', () => {
     const card = buildSafetyCard(input());
-    expect(card.checks).toHaveLength(10);
+    expect(card.checks).toHaveLength(11);
     expect(card.checks.every((c) => c.level === 'ok')).toBe(true);
     expect(card).toMatchObject({
       verdict: 'healthy',
@@ -56,11 +58,34 @@ describe('safety checks', () => {
     });
   });
 
-  it('honeypot: false, unknown, true', () => {
-    const at = (is_honeypot: boolean | string) => check('honeypot', { tokenInfo: info({ is_honeypot }) });
-    expect(at(false)).toEqual(['ok', 'You can sell it (not a honeypot)']);
-    expect(at('unknown')).toEqual(['warn', "Couldn't check selling"]);
-    expect(at(true)).toEqual(['risk', 'Looks like a honeypot, you may not be able to sell']);
+  it('selling: a live test sale answers it when CoinGecko does not know', () => {
+    const tokenInfo = info({ is_honeypot: 'unknown' });
+    const at = (backUsd: number) => check('honeypot', { tokenInfo, sale: { usd: 10, backUsd } });
+    expect(at(9.97)).toEqual(['ok', 'You can sell it: $10 would get you about $9.97 back now']);
+    expect(at(8.99)?.[0]).toBe('warn');
+    expect(at(6.99)).toEqual(['risk', 'Selling loses a lot: $10 would get you only about $6.99 back']);
+    expect(check('honeypot', { tokenInfo, sale: 'no_route' })).toEqual(['warn', "We couldn't find a way to sell it right now"]);
+  });
+
+  it('selling: what the token allows comes before the price', () => {
+    const at = (over: Partial<typeof PLAIN>) => check('honeypot', { powers: { ...PLAIN, ...over } });
+    expect(at({ untradeable: true })?.[0]).toBe('risk');
+    expect(at({ canTakeBack: true })).toEqual(['risk', 'The creator can take this token out of your wallet']);
+    expect(at({ transferHook: true })?.[0]).toBe('warn');
+    expect(at({ transferFeePct: 5 })).toEqual(['warn', '5% is taken every time this token moves']);
+    expect(at({ transferFeePct: 10 })?.[0]).toBe('risk');
+    expect(check('honeypot', { tokenInfo: info({ is_honeypot: true }) })).toEqual([
+      'risk',
+      'Looks like a honeypot, you may not be able to sell',
+    ]);
+  });
+
+  it('selling: never guesses', () => {
+    const tokenInfo = info({ is_honeypot: 'unknown' });
+    expect(check('honeypot', { tokenInfo, sale: null })).toBeNull();
+    // The price is fine, but what the token allows could not be read.
+    expect(check('honeypot', { tokenInfo, powers: null })).toBeNull();
+    expect(check('honeypot', { sale: null })).toEqual(['ok', 'You can sell it (not a honeypot)']);
   });
 
   it('mint authority: not set, set', () => {
@@ -86,22 +111,42 @@ describe('safety checks', () => {
     }
   });
 
-  it('top holders: thresholds at 30% and 60%', () => {
-    expect(check('top_holders', top10('29.99'))?.[0]).toBe('ok');
-    expect(check('top_holders', top10('30'))?.[0]).toBe('warn');
-    expect(check('top_holders', top10('60'))?.[0]).toBe('warn');
-    expect(check('top_holders', top10('72.1'))).toEqual(['risk', 'Top 10 wallets hold 72%']);
+  it('biggest holders: judged by ordinary wallets, at 30% and 60%', () => {
+    const young = pool({ pool_created_at: iso(20 * 24 * HOUR) });
+    const at = (wallets: number, vaults = 0) => check('top_holders', { holders: { wallets, vaults }, pool: young });
+    expect(at(29.99)?.[0]).toBe('ok');
+    expect(at(30)?.[0]).toBe('warn');
+    expect(at(60)?.[0]).toBe('warn');
+    expect(at(72.1)).toEqual(['risk', 'The biggest wallets hold 72%']);
   });
 
-  it('top holders: falls back to the holder list, and only if it is complete', () => {
-    const topHolders = Array.from({ length: 12 }, (_, i) => ({ rank: i + 1, percentage: '4' }));
-    expect(check('top_holders', { ...top10(null), topHolders })).toEqual([
+  it('biggest holders: staking and team vaults are named, and at most a caution', () => {
+    // JUP and TRUMP as measured on chain on 12 Dec 2026.
+    expect(check('top_holders', { holders: { wallets: 3.3, vaults: 60 } })).toEqual([
       'warn',
-      'Top 10 wallets hold 40%',
+      'The biggest wallets hold 3%. Another 60% sits in staking, locked or team vaults',
     ]);
-    const gap = [{ rank: 1, percentage: '4' }, { rank: 2, percentage: null }];
-    expect(check('top_holders', { ...top10(null), topHolders: gap })).toBeNull();
-    expect(check('top_holders', { ...top10(null), topHolders: [] })).toBeNull();
+    expect(check('top_holders', { holders: { wallets: 20, vaults: 40 } })?.[0]).toBe('ok');
+  });
+
+  it('biggest holders: a caution instead of red only for an old token with deep liquidity', () => {
+    const at = (over: Partial<PoolInput>) =>
+      check('top_holders', { holders: { wallets: 80, vaults: 0 }, pool: pool(over) })?.[0];
+    expect(at({})).toBe('warn');
+    expect(at({ reserve_in_usd: '250000' })).toBe('risk');
+    expect(at({ pool_created_at: iso(30 * 24 * HOUR) })).toBe('risk');
+    expect(at({ pool_created_at: null })).toBe('risk');
+    expect(check('top_holders', { holders: null })).toBeNull();
+  });
+
+  it('price move: doubled, halved, crashed', () => {
+    const at = (change24h: number | null) => check('price_move', { change24h });
+    expect(at(99.9)?.[0]).toBe('ok');
+    expect(at(411.4)).toEqual(['warn', 'The price jumped 411% in a day, and can fall as fast']);
+    expect(at(-49.9)?.[0]).toBe('ok');
+    expect(at(-50)?.[0]).toBe('warn');
+    expect(at(-85)).toEqual(['risk', 'The price fell 85% in a day']);
+    expect(at(null)).toBeNull();
   });
 
   it('liquidity: thresholds at $50k and $250k', () => {
@@ -167,15 +212,17 @@ describe('safety checks', () => {
 });
 
 describe('verdict', () => {
-  const amberHoneypot = { is_honeypot: 'unknown' };
-
   it('stays healthy with one amber', () => {
-    expect(buildSafetyCard(input({ tokenInfo: info(amberHoneypot) })).verdict).toBe('healthy');
+    expect(buildSafetyCard(input({ tokenInfo: info({ gt_score: 50 }) })).verdict).toBe('healthy');
   });
 
   it('is careful with two ambers', () => {
-    const card = buildSafetyCard(input({ tokenInfo: info({ ...amberHoneypot, gt_score: 50 }) }));
+    const card = buildSafetyCard(input({ tokenInfo: info({ mint_authority: 'yes', gt_score: 50 }) }));
     expect([card.verdict, card.verdictLabel]).toEqual(['careful', 'Be careful']);
+  });
+
+  it('never calls a token healthy on the day its price doubles', () => {
+    expect(buildSafetyCard(input({ change24h: 400 })).verdict).toBe('careful');
   });
 
   it('is red with any red', () => {
@@ -184,10 +231,21 @@ describe('verdict', () => {
   });
 
   it('skips missing fields and says so', () => {
-    const card = buildSafetyCard(input({ tokenInfo: null, trades: null }));
+    const card = buildSafetyCard(input({ tokenInfo: null, trades: null, holders: null, sale: null, change24h: null }));
     expect(card.checks.map((c) => c.id)).toEqual(['liquidity', 'pool_age', 'liquidity_pull']);
     expect(card.someUnavailable).toBe(true);
     expect(COPY.safety.someUnavailable).toBe('Some checks unavailable');
+  });
+
+  it('never calls a token healthy when a main check is missing', () => {
+    const missing: Partial<SafetyInput>[] = [
+      { holders: null },
+      { pool: null },
+      { tokenInfo: info({ mint_authority: null }) },
+      { tokenInfo: info({ freeze_authority: null }) },
+    ];
+    for (const extra of missing) expect(buildSafetyCard(input(extra)).verdict).toBe('careful');
+    expect(buildSafetyCard(input({ trades: null, sale: null })).verdict).toBe('healthy');
   });
 
   it('never calls a token healthy when nothing could be checked', () => {

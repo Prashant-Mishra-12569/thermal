@@ -1,5 +1,5 @@
-import { address as toAddress, createSolanaRpc, type Signature } from '@solana/kit';
-import { SKR_MINT, USDC_MINT } from '@thermal/shared';
+import { address as toAddress, createSolanaRpc, isOffCurveAddress, type Signature } from '@solana/kit';
+import { NATIVE_SOL_ADDRESS, SKR_MINT, USDC_MINT, type TokenPowers } from '@thermal/shared';
 import { TtlCache } from '../lib/cache.js';
 import type { Logger } from '../lib/logger.js';
 
@@ -12,7 +12,11 @@ export interface MintInfo {
   mintAuthority: string | null;
   /** Null when no one can freeze accounts. */
   freezeAuthority: string | null;
+  powers: TokenPowers;
 }
+
+/** `vault` is any account run by a program: staking, locked supply, a shared team wallet. */
+export type HolderKind = 'wallet' | 'vault' | 'pool';
 
 /** Base units. Null when that balance could not be read. */
 export interface Balances {
@@ -27,6 +31,8 @@ export type LandingState = 'success' | 'failed' | 'expired' | 'pending';
 export interface ChainService {
   /** Null when the address is not a token. Throws ChainError when the RPC fails. */
   getMint(mint: string): Promise<MintInfo | null>;
+  /** In the order given. Throws ChainError when the RPC fails. */
+  getHolderKinds(addresses: readonly string[]): Promise<HolderKind[]>;
   /** Never throws. */
   getBalances(wallet: string): Promise<Balances>;
   /** Reads only. Throws ChainError when the RPC fails. */
@@ -39,6 +45,35 @@ export class ChainError extends Error {
     super(`Solana RPC failed: ${call}`);
     this.name = 'ChainError';
   }
+}
+
+const SYSTEM_PROGRAM = NATIVE_SOL_ADDRESS;
+const EXCHANGE_PROGRAMS = new Set([
+  'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA', // PumpSwap
+  'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo', // Meteora DLMM
+  'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG', // Meteora DAMM v2
+  'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB', // Meteora pools
+  'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc', // Orca
+  '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8', // Raydium AMM
+  'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', // Raydium CLMM
+  'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', // Raydium CPMM
+]);
+
+type Extension = { extension: string; state?: Record<string, any> };
+
+/** Plain SPL tokens have no extensions, so none of these powers. */
+export function powersOf(extensions: readonly Extension[] = []): TokenPowers {
+  const state = (name: string) => extensions.find((e) => e.extension === name)?.state;
+  const has = (name: string) => extensions.some((e) => e.extension === name);
+  const fee = state('transferFeeConfig');
+  // A raised fee takes effect after a delay, so the higher one counts.
+  const basisPoints = [fee?.olderTransferFee, fee?.newerTransferFee].map((f) => Number(f?.transferFeeBasisPoints ?? 0));
+  return {
+    untradeable: has('nonTransferable') || state('defaultAccountState')?.accountState === 'frozen',
+    canTakeBack: Boolean(state('permanentDelegate')?.delegate),
+    transferHook: Boolean(state('transferHook')?.programId),
+    transferFeePct: Math.max(0, ...basisPoints) / 100,
+  };
 }
 
 export interface ChainOptions {
@@ -86,15 +121,37 @@ export function createChain({ rpcUrl, logger, now, timeoutMs = TIMEOUT_MS }: Cha
         if (!value || Array.isArray(value.data) || !('parsed' in value.data)) return null;
         const { program, parsed } = value.data as { program: string; parsed: { type?: string; info?: unknown } };
         if ((program !== 'spl-token' && program !== 'spl-token-2022') || parsed.type !== 'mint') return null;
-        const m = parsed.info as { decimals: number; mintAuthority?: string | null; freezeAuthority?: string | null };
+        const m = parsed.info as {
+          decimals: number;
+          mintAuthority?: string | null;
+          freezeAuthority?: string | null;
+          extensions?: Extension[];
+        };
         return {
           decimals: Number(m.decimals),
           mintAuthority: m.mintAuthority ?? null,
           freezeAuthority: m.freezeAuthority ?? null,
+          powers: powersOf(m.extensions),
         };
       });
       if (info) mints.set(mint, info, MINT_CACHE_MS);
       return info;
+    },
+
+    async getHolderKinds(addresses) {
+      const keys = addresses.map((a) => toAddress(a));
+      const accounts = await ask('getMultipleAccounts', async (r, options) => {
+        const { value } = await r
+          .getMultipleAccounts(keys, { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 } })
+          .send(options);
+        return value;
+      });
+      return keys.map((key, i) => {
+        const program: string = accounts[i]?.owner ?? SYSTEM_PROGRAM;
+        if (EXCHANGE_PROGRAMS.has(program)) return 'pool';
+        // Only programs can sign for an address that is off the curve.
+        return program !== SYSTEM_PROGRAM || isOffCurveAddress(key) ? 'vault' : 'wallet';
+      });
     },
 
     async getBalances(wallet) {

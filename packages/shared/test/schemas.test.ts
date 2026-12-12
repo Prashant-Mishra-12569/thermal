@@ -49,10 +49,8 @@ describe('CoinGecko schemas', () => {
     const tokenInfo = tokenInfoResponseSchema.parse(tokenInfoExample).data.attributes;
     const card = buildSafetyCard({ now: isoToUnix('2026-12-11T00:00:00Z')!, tokenInfo });
     expect(card.checks.map((c) => [c.id, c.level])).toEqual([
-      ['honeypot', 'warn'],
       ['mint_authority', 'ok'],
       ['freeze_authority', 'ok'],
-      ['top_holders', 'warn'],
       ['gt_score', 'ok'],
       ['creator_share', 'warn'],
     ]);

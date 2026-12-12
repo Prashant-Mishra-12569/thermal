@@ -24,6 +24,7 @@ const orderSchema = z.object({
   router: z.string(),
   errorCode: num,
   inUsdValue: num,
+  outUsdValue: num,
   /** Percentage points; negative is worse than the market. */
   priceImpact: num,
   feeBps: num,
@@ -71,7 +72,8 @@ export type SendResult =
 const REFUSED_CODES = new Set([-1, -2, -3, -1002, -1003, -1004, -1005, -2002, -2003, -2004]);
 
 export interface JupiterService {
-  order(request: { inputMint: string; outputMint: string; amount: bigint; taker: string }): Promise<JupiterOrder>;
+  /** Without a taker it is only a price. */
+  order(request: { inputMint: string; outputMint: string; amount: bigint; taker?: string }): Promise<JupiterOrder>;
   /** Sends once and never retries. Never throws. */
   execute(request: { requestId: string; signedTransaction: string }): Promise<SendResult>;
 }
@@ -121,7 +123,7 @@ export function createJupiter(options: JupiterOptions): JupiterService {
 
   return {
     async order({ inputMint, outputMint, amount, taker }) {
-      const query = new URLSearchParams({ inputMint, outputMint, amount: amount.toString(), taker });
+      const query = new URLSearchParams({ inputMint, outputMint, amount: amount.toString(), ...(taker ? { taker } : {}) });
       const res = await call('order', `/order?${query}`, { method: 'GET' }, ORDER_TIMEOUT_MS);
       if (res?.status === 429) throw new JupiterError('RATE_LIMITED');
       if (res?.status === 400) throw new JupiterError('REFUSED');
