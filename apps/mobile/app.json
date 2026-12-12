@@ -20,12 +20,13 @@
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_BACKGROUND_LOCATION"
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ],
       "predictiveBackGestureEnabled": false,
       "package": "me.prashantx.thermal",
       "versionCode": 1,
-      "permissions": ["ACCESS_COARSE_LOCATION", "VIBRATE"]
+      "permissions": ["ACCESS_COARSE_LOCATION", "CAMERA", "VIBRATE"]
     },
     "web": {
       "output": "static",
@@ -53,7 +54,29 @@
           }
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-secure-store",
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Thermal uses your rough area to show what people nearby are buying."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan a room QR code to join an event room.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "./plugins/with-gradle-properties",
+        {
+          "expo.android.cmakeObjectPathMax": "0",
+          "reactNativeArchitectures": "arm64-v8a,x86_64"
+        }
+      ]
     ],
     "experiments": {
       "reactCompiler": true,
