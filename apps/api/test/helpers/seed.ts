@@ -37,5 +37,20 @@ export async function seedBuy(db: Db, wallet: string, mint: string, ts: number):
   ]);
 }
 
+/** Adds a sampled wallet. Each mint is bought `ago` seconds before `now`. */
+export async function seedSampled(db: Db, now: number, mints: string[] = [], ago = 3600, wallet = createWallet().address) {
+  await db.query('INSERT INTO pulse_wallets (wallet, added_at, trade_cursor) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING', [wallet, now - 60]);
+  for (const mint of mints) {
+    await db.query('INSERT INTO pulse_trades (tx_hash, wallet, token_mint, volume_usd, block_ts) VALUES ($1, $2, $3, 10, $4)', [
+      `seed${n++}`,
+      wallet,
+      mint,
+      now - ago,
+    ]);
+  }
+  return wallet;
+}
+
 export const clearAll = (db: Db) =>
-  db.exec('DELETE FROM users; DELETE FROM nonces; DELETE FROM holdings; DELETE FROM rooms;');
+  db.exec('DELETE FROM users; DELETE FROM nonces; DELETE FROM holdings; DELETE FROM rooms;' +
+      'DELETE FROM pulse_wallets; DELETE FROM pulse_budget; DELETE FROM pulse_opt_outs;');

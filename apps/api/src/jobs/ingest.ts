@@ -1,4 +1,3 @@
-import { netBuys } from '@thermal/shared';
 import { getIngestUser, listDueUsers, saveIngest, type IngestUser } from '../db/trades.js';
 import type { Db } from '../db/types.js';
 import { shortAddress } from '../lib/address.js';
@@ -6,6 +5,7 @@ import { createLimit } from '../lib/limit.js';
 import type { Logger } from '../lib/logger.js';
 import { CoinGeckoError, MAX_TRADE_SPAN_MS, type CoinGeckoService } from '../services/coingecko.js';
 import { hasTradeHistory } from '../services/tier.js';
+import { READ_BACK, READ_OVERLAP, readableUntil, readTrades } from '../services/trades.js';
 
 const MINUTE = 60;
 const DAY = 24 * 60 * MINUTE;
@@ -13,19 +13,10 @@ const DAY = 24 * 60 * MINUTE;
 export const INGEST_EVERY_MS = 5 * MINUTE * 1000;
 const FAST = 5 * MINUTE;
 const SLOW = 30 * MINUTE;
-const BACKFILL = 7 * DAY;
-/**
- * Re-read the last 15 minutes each time, because CoinGecko can list a trade a few minutes late. Three
- * ingest rounds is a wide margin, and it is free: a call costs 1 credit whatever its range.
- */
-const OVERLAP = 15 * MINUTE;
 /** Runs start on a 5 minute timer and cursors are cut to the minute, so allow for a little drift. */
 const DRIFT = MINUTE;
 
-const CLOCK_SLACK = 5;
-
 const CONCURRENCY = 3;
-const PER_PAGE = 300;
 /** Stops a bot wallet from using up the quota. */
 const MAX_PAGES = 10;
 /** Analyst plan. */
@@ -59,33 +50,18 @@ export function createIngestor({ db, coingecko, logger, now = Date.now }: Ingest
   let stopped = false;
 
   async function readAndSave({ wallet, tier, cursor }: IngestUser): Promise<Outcome> {
-    // CoinGecko takes whole minutes and rejects the future, so leave room for clock differences.
-    const to = Math.floor((nowSec() - CLOCK_SLACK) / MINUTE) * MINUTE;
-    const oldest = to - BACKFILL;
+    const to = readableUntil(nowSec());
     // Explorers have almost no trades, so one call covers the full 30 days their tier check needs.
     const from =
-      tier === 'explorer' ? to - MAX_TRADE_SPAN_MS / 1000 : Math.max(oldest, cursor === null ? 0 : cursor - OVERLAP);
+      tier === 'explorer'
+        ? to - MAX_TRADE_SPAN_MS / 1000
+        : Math.max(to - READ_BACK, cursor === null ? 0 : cursor - READ_OVERLAP);
 
-    let pages = 0;
-    let cut = false;
-    const read = await coingecko.getWalletTrades(wallet, {
-      from: new Date(Math.min(from, to) * 1000),
-      to: new Date(to * 1000),
-      perPage: PER_PAGE,
-      maxPages: MAX_PAGES,
-      stopWhen: () => (cut = ++pages >= MAX_PAGES),
-    });
-    // Newest first, so a cut loses the oldest trades. The last transaction may be incomplete: leave it out.
-    const lastTx = read.at(-1)?.tx_hash;
-    const trades = cut ? read.filter((t) => t.tx_hash !== lastTx) : read;
-    if (cut) logger.warn('ingest: too many trades, oldest skipped', { wallet: shortAddress(wallet), rows: read.length });
+    const { trades, txHashes, buys, cut, rows } = await readTrades(coingecko, wallet, { from, to, maxPages: MAX_PAGES });
+    if (cut) logger.warn('ingest: too many trades, oldest skipped', { wallet: shortAddress(wallet), rows });
 
-    const saved = await saveIngest(db, wallet, {
-      txHashes: [...new Set(trades.flatMap((t) => t.tx_hash ?? []))],
-      buys: netBuys(trades).filter((b) => b.blockTs > oldest),
-      cursor: to,
-      upgrade: tier === 'explorer' && hasTradeHistory(trades),
-    });
+    const upgrade = tier === 'explorer' && hasTradeHistory(trades);
+    const saved = await saveIngest(db, wallet, { txHashes, buys, cursor: to, upgrade });
     return saved ? 'saved' : 'skipped';
   }
 

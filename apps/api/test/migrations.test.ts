@@ -10,6 +10,8 @@ const EXPECTED_TABLES = [
   'holdings',
   'nonces',
   'presence',
+  'pulse_budget',
+  'pulse_opt_outs',
   'pulse_trades',
   'pulse_wallets',
   'room_members',

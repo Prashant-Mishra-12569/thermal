@@ -7,12 +7,14 @@ import { createPostgresDb } from './db/postgres.js';
 import type { Db } from './db/types.js';
 import { loadDotEnv } from './env.js';
 import { createIngestor, INGEST_EVERY_MS } from './jobs/ingest.js';
+import { createPulse, PULSE_EVERY_MS } from './jobs/pulse.js';
 import { deleteOldData } from './jobs/retention.js';
 import { Scheduler } from './jobs/scheduler.js';
 import { TtlCache } from './lib/cache.js';
 import { consoleLogger as log, errorFields } from './lib/logger.js';
 import { createChain } from './services/chain.js';
 import { createCoinGecko } from './services/coingecko.js';
+import { createHolders } from './services/holders.js';
 import { createJupiter } from './services/jupiter.js';
 import { createMarket } from './services/market.js';
 import { createSolana } from './services/solana.js';
@@ -29,6 +31,16 @@ const coingecko = createCoinGecko({
   cache: new TtlCache(),
 });
 const ingestor = db && config.COINGECKO_API_KEY ? createIngestor({ db, coingecko, logger: log }) : undefined;
+const pulse =
+  db && config.COINGECKO_API_KEY && config.HELIUS_RPC_URL && config.JWT_SECRET
+    ? createPulse({
+        db,
+        coingecko,
+        holders: createHolders({ rpcUrl: config.HELIUS_RPC_URL }),
+        logger: log,
+        secret: config.JWT_SECRET,
+      })
+    : undefined;
 /** CoinGecko needs a moment to list a new trade, and reads end at the last full minute. */
 const READ_AFTER_BUY_MS = 2 * 60_000;
 
@@ -76,6 +88,11 @@ if (db) {
 }
 // Also at start, so a deploy does not leave a gap.
 if (ingestor) scheduler.register('ingest', INGEST_EVERY_MS, () => ingestor.run(), { runOnStart: true });
+// The first fill takes over half an hour, so the job is often still running when its next turn comes. That is fine.
+if (pulse) {
+  scheduler.register('pulse-read', PULSE_EVERY_MS, () => pulse.read(), { runOnStart: true });
+  scheduler.register('pulse-fill', PULSE_EVERY_MS, () => pulse.fill(), { runOnStart: true });
+}
 
 const server = serve({ fetch: app.fetch, port: config.PORT, hostname: '0.0.0.0' }, (info) => {
   log.info('thermal-api listening', { version: VERSION, port: info.port, config: describeConfig(config) });
@@ -91,6 +108,7 @@ async function shutdown(signal: string): Promise<void> {
     process.exit(1);
   }, 10_000);
   force.unref();
+  pulse?.stop();
   try {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await Promise.all([scheduler.stop(), ingestor?.stop()]);

@@ -13,6 +13,7 @@ import { heatRoutes } from './routes/heat.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
 import { presenceRoutes } from './routes/presence.js';
+import { roomRoutes } from './routes/rooms.js';
 import { swapRoutes } from './routes/swap.js';
 import { tokenRoutes } from './routes/token.js';
 import type { ChainService } from './services/chain.js';
@@ -21,6 +22,7 @@ import { createHeat } from './services/heat.js';
 import type { JupiterService } from './services/jupiter.js';
 import type { MarketService } from './services/market.js';
 import { createPayPrices } from './services/pay.js';
+import { createRooms } from './services/rooms.js';
 import { createSwap } from './services/swap.js';
 import { createTokens } from './services/token.js';
 import { VERSION } from './version.js';
@@ -37,7 +39,7 @@ export interface AppDeps extends Partial<AuthDeps> {
     /** How long POST /v1/swap/execute waits before it answers "unknown". */
     answerWithinMs?: number;
   };
-  /** Runs after a stored check-in, in the background. */
+  /** Runs after a stored check-in and after joining a room, in the background. */
   onCheckIn?: (wallet: string) => Promise<void> | void;
   /** Runs after a successful buy, in the background. */
   onBuy?: (wallet: string) => Promise<void> | void;
@@ -71,7 +73,7 @@ export function createApp(deps: AppDeps = {}): Hono {
     const appDomain = deps.appDomain ?? DEFAULT_APP_DOMAIN;
     const onSignIn = deps.onSignIn ?? (() => {});
     app.route('/v1', authRoutes({ db, coingecko, solana, jwtSecret, appDomain, logger: log, now, onSignIn }));
-    app.route('/v1', meRoutes({ db, jwtSecret, now }));
+    /** Their trades are read, so they can count. */
     const onCheckIn = (wallet: string) =>
       void Promise.resolve()
         .then(() => deps.onCheckIn?.(wallet))
@@ -82,11 +84,14 @@ export function createApp(deps: AppDeps = {}): Hono {
           }),
         );
     app.route('/v1', presenceRoutes({ db, jwtSecret, now, onCheckIn }));
+    const rooms = createRooms({ db, appDomain, now, onJoin: onCheckIn });
+    app.route('/v1', roomRoutes({ rooms, jwtSecret, now }));
+    app.route('/v1', meRoutes({ db, rooms, jwtSecret, now }));
     const { market, trade, onBuy } = deps;
     if (market) {
       const read = readAccess(jwtSecret, now);
       const heat = createHeat({ db, market, now });
-      app.route('/v1', heatRoutes({ heat, market, read }));
+      app.route('/v1', heatRoutes({ heat, market, rooms, read }));
       if (trade) app.route('/v1', tokenRoutes({ tokens: createTokens({ ...trade, market, heat, now }), read }));
     }
     if (trade) {
@@ -101,7 +106,7 @@ export function createApp(deps: AppDeps = {}): Hono {
     throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Not available: the server is not fully set up.');
   };
   const ready = db && coingecko && solana && jwtSecret;
-  if (!ready) for (const path of ['/v1/auth/*', '/v1/me', '/v1/presence']) app.all(path, unavailable);
+  if (!ready) for (const path of ['/v1/auth/*', '/v1/me', '/v1/presence', '/v1/rooms', '/v1/rooms/*']) app.all(path, unavailable);
   if (!ready || !deps.market) for (const path of ['/v1/heat', '/v1/heat/top', '/v1/trending']) app.all(path, unavailable);
   if (!ready || !deps.market || !deps.trade) app.all('/v1/token/:mint', unavailable);
   if (!ready || !deps.trade) for (const path of ['/v1/wallet/balances', '/v1/swap/*']) app.all(path, unavailable);

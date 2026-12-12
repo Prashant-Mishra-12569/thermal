@@ -72,7 +72,7 @@ const get = async (path: string, headers: Record<string, string> = {}) => {
 const near = (query = '', cell = HOME) => get(`/v1/heat?scope=near&cell=${cell}${query}`);
 const all = (query = '') => get(`/v1/heat?scope=all${query}`);
 const later = () => (clock += 60_000);
-const EMPTY = { cells: [], hot: [], people: null, area: expect.any(String), updatedAt: expect.any(Number) };
+const EMPTY = { source: 'community', cells: [], hot: [], people: null, area: expect.any(String), updatedAt: expect.any(Number) };
 
 describe('GET /v1/heat', () => {
   it('returns cells, hot tokens with details, people and a time', async () => {
@@ -80,6 +80,7 @@ describe('GET /v1/heat', () => {
     const res = await near();
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
+      source: 'community',
       cells: [{ id: HOME, h: 1, people: 3, buyers: 3 }],
       hot: [
         {
@@ -269,13 +270,11 @@ describe('GET /v1/heat', () => {
     expect(cg.calls).toHaveLength(3);
   });
 
-  it('rejects bad input, and says rooms are not ready', async () => {
+  it('rejects bad input', async () => {
     for (const q of ['scope=near', 'scope=near&cell=nope', `scope=near&cell=${PARENT}`, 'scope=x', 'scope=all&window=2h', 'scope=all&zoom=x']) {
       const res = await get(`/v1/heat?${q}`);
       expect([res.status, res.body.error.code], q).toEqual([400, 'VALIDATION_ERROR']);
     }
-    const room = await get('/v1/heat?scope=room');
-    expect([room.status, room.body.error.code]).toEqual([501, 'NOT_AVAILABLE']);
   });
 
   it('works without a token, with a stricter limit', async () => {

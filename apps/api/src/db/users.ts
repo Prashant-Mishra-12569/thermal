@@ -1,4 +1,5 @@
 import type { Tier } from '../services/tier.js';
+import { removeFromSample } from './pulse.js';
 import type { Db } from './types.js';
 
 export interface UserRow {
@@ -19,9 +20,19 @@ export interface SignInRecord {
   nowSec: number;
 }
 
-/** Create the user or refresh tier fields; ghost and other settings survive a re-login. */
+/**
+ * Create the user or refresh tier fields; ghost and other settings survive a re-login.
+ * A user is never part of the anonymous sample as well, so their own controls cover everything we store.
+ */
 export async function upsertUser(db: Db, u: SignInRecord): Promise<void> {
-  await db.query(
+  await db.transaction(async (tx) => {
+    await saveUser(tx, u);
+    await removeFromSample(tx, u.wallet);
+  });
+}
+
+async function saveUser(tx: Db, u: SignInRecord): Promise<void> {
+  await tx.query(
     `INSERT INTO users (wallet, tier, sgt_mint, skr_holder, last_active, created_at)
      VALUES ($1, $2, $3, $4, $5, $5)
      ON CONFLICT (wallet) DO UPDATE SET
@@ -75,9 +86,14 @@ export async function updateUser(db: Db, wallet: string, patch: UserPatch): Prom
   });
 }
 
-/** Remove everything stored about a wallet. Presence, trades and room memberships cascade from users. */
-export async function deleteUser(db: Db, wallet: string): Promise<void> {
+/**
+ * Remove everything stored about a wallet. Presence, trades and room memberships cascade from users.
+ * Only `optOutId` stays, so the wallet is not picked for the anonymous sample later.
+ */
+export async function deleteUser(db: Db, wallet: string, optOutId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await tx.query('INSERT INTO pulse_opt_outs (id) VALUES ($1) ON CONFLICT DO NOTHING', [optOutId]);
+    await removeFromSample(tx, wallet);
     await tx.query('DELETE FROM users WHERE wallet = $1', [wallet]);
     await tx.query('DELETE FROM holdings WHERE wallet = $1', [wallet]);
     await tx.query('DELETE FROM nonces WHERE address = $1', [wallet]);

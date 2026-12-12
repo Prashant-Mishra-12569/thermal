@@ -10,10 +10,13 @@ import {
   type BuyEvent,
   type HeatWindow,
   type PresentWallet,
+  type ScopeWallet,
   type TrendLabel,
 } from '@thermal/shared';
 import { cellToParent, getResolution, gridDisk } from 'h3-js';
 import { listPresent } from '../db/presence.js';
+import { loadSample, type Sample } from '../db/pulse.js';
+import { loadRoomPeople, type RoomPeople } from '../db/rooms.js';
 import { listBuys } from '../db/trades.js';
 import type { Db } from '../db/types.js';
 import { isInsideDisk, nestedBlocks, toBlocks, type Block, type Located } from '../lib/blocks.js';
@@ -25,6 +28,8 @@ const TOP_CACHE_MS = 5 * 60_000;
 const MAX_HOT = 20;
 const TOP_HOT = 3;
 const NEAR_RINGS = 2;
+/** Thermal's own people fill "All Seekers" as soon as they have this many tokens to show. */
+const ENOUGH_HOT = 5;
 const PRESENCE_TTL = 24 * 3600;
 /** Window edges move in steps, so watching a count drop does not give the exact time of a buy. */
 const CLOCK_STEP = 600;
@@ -50,14 +55,20 @@ export interface HotToken extends TokenDetails {
   trend: TrendLabel | null;
 }
 
+/** Whose buys a list shows: people on Thermal, or a sample of Seeker owners' public trades. Never both. */
+export type HeatSource = 'community' | 'seeker-sample';
+
 export interface HeatResult {
+  source: HeatSource;
+  /** Wallets in the sample. Only with source 'seeker-sample'; `cells` is empty and `people` null then. */
+  sampleSize?: number;
   cells: HeatCell[];
   hot: HotToken[];
   /** Null when fewer than 3. */
   people: number | null;
   /** What the answer covers. 'region' when it was too quiet nearby. */
-  area: 'near' | 'region' | 'all';
-  /** Unix seconds. */
+  area: 'near' | 'region' | 'all' | 'room';
+  /** Unix seconds. For the sample: when trades were last read. */
   updatedAt: number;
 }
 
@@ -80,21 +91,19 @@ export interface HeatView {
   tokens: Map<string, ByWindow>;
 }
 
-export function buildView(present: PresentWallet[], allBuys: readonly BuyEvent[], asOf: number): HeatView {
-  const people = toBlocks(present);
-  // Buyers are grouped by the block they are counted in, so no area ever shows more buyers than people.
-  const blockOf = new Map(people.flatMap((b) => b.wallets.map((w) => [w, b.cell] as const)));
-  const buys = allBuys.filter((b) => blockOf.has(b.wallet));
+type CellOf = ReadonlyMap<string, string | null>;
 
-  const split = (list: readonly BuyEvent[]): ByWindow => {
-    const populations = WINDOWS.map((window): Located[] => {
-      const wallets = new Set(list.filter((b) => isInWindow(b.ts, window, asOf)).map((b) => b.wallet));
-      return [...wallets].map((wallet) => ({ wallet, cell: blockOf.get(wallet) ?? null }));
-    });
-    const [hour, day, week] = nestedBlocks(populations);
-    return { '1h': hour ?? [], '24h': day ?? [], '7d': week ?? [] };
-  };
+function splitByWindow(buys: readonly BuyEvent[], cellOf: CellOf, asOf: number): ByWindow {
+  const populations = WINDOWS.map((window): Located[] => {
+    const wallets = new Set(buys.filter((b) => isInWindow(b.ts, window, asOf)).map((b) => b.wallet));
+    return [...wallets].map((wallet) => ({ wallet, cell: cellOf.get(wallet) ?? null }));
+  });
+  const [hour, day, week] = nestedBlocks(populations);
+  return { '1h': hour ?? [], '24h': day ?? [], '7d': week ?? [] };
+}
 
+/** Buyers per token, only for tokens with at least K_ANON buyers. */
+function splitByToken(buys: readonly BuyEvent[], cellOf: CellOf, asOf: number): Map<string, ByWindow> {
   const byMint = new Map<string, BuyEvent[]>();
   for (const buy of buys) {
     const list = byMint.get(buy.mint);
@@ -103,9 +112,24 @@ export function buildView(present: PresentWallet[], allBuys: readonly BuyEvent[]
   }
   const tokens = new Map<string, ByWindow>();
   for (const [mint, list] of byMint) {
-    if (new Set(list.map((b) => b.wallet)).size >= K_ANON) tokens.set(mint, split(list));
+    if (new Set(list.map((b) => b.wallet)).size >= K_ANON) tokens.set(mint, splitByWindow(list, cellOf, asOf));
   }
-  return { asOf, present, buys, people, buyers: split(buys), tokens };
+  return tokens;
+}
+
+export function buildView(present: PresentWallet[], allBuys: readonly BuyEvent[], asOf: number): HeatView {
+  const people = toBlocks(present);
+  // Buyers are grouped by the block they are counted in, so no area ever shows more buyers than people.
+  const blockOf = new Map(people.flatMap((b) => b.wallets.map((w) => [w, b.cell] as const)));
+  const buys = allBuys.filter((b) => blockOf.has(b.wallet));
+  return {
+    asOf,
+    present,
+    buys,
+    people,
+    buyers: splitByWindow(buys, blockOf, asOf),
+    tokens: splitByToken(buys, blockOf, asOf),
+  };
 }
 
 const walletsOf = (blocks: readonly Block[]) => new Set(blocks.flatMap((b) => b.wallets));
@@ -149,22 +173,83 @@ export function select(view: HeatView, scope: HeatScope, window: HeatWindow, res
 }
 
 type TokenCount = Pick<HotToken, 'mint' | 'buyers' | 'trend'>;
-type Summary = Omit<HeatResult, 'hot' | 'area' | 'updatedAt'> & { hot: TokenCount[] };
+type Summary = Pick<HeatResult, 'cells' | 'people'> & { hot: TokenCount[] };
 
-/** Tokens with at least K_ANON buyers among the chosen blocks, hottest first. */
-function rankChosen(view: HeatView, chosen: Selection, window: HeatWindow): TokenCount[] {
-  const tokens = rankTokens({
-    wallets: view.present.filter((p) => chosen.people.has(p.wallet)),
-    buys: view.buys.filter((b) => chosen.tokens.get(b.mint)?.has(b.wallet)),
-    window,
-    now: view.asOf,
-  });
-  return kFilterTokens(tokens).map(({ mint, buyers, trend }) => ({
+/** Tokens with at least K_ANON buyers among the chosen ones, hottest first. */
+function rankChosen(input: {
+  wallets: readonly ScopeWallet[];
+  buys: readonly BuyEvent[];
+  /** The wallets that count, per token. */
+  tokens: ReadonlyMap<string, ReadonlySet<string>>;
+  window: HeatWindow;
+  asOf: number;
+}): TokenCount[] {
+  const { wallets, buys, tokens, window, asOf } = input;
+  const ranked = rankTokens({ wallets, buys: buys.filter((b) => tokens.get(b.mint)?.has(b.wallet)), window, now: asOf });
+  return kFilterTokens(ranked).map(({ mint, buyers, trend }) => ({
     mint,
     buyers,
     // The trend compares two halves of the buyers: with fewer than six, one half is too small to describe.
     trend: buyers >= 2 * K_ANON ? trend : null,
   }));
+}
+
+const rankPeople = (view: HeatView, chosen: Selection, window: HeatWindow): TokenCount[] =>
+  rankChosen({
+    wallets: view.present.filter((p) => chosen.people.has(p.wallet)),
+    buys: view.buys,
+    tokens: chosen.tokens,
+    window,
+    asOf: view.asOf,
+  });
+
+type HotByWindow = Record<HeatWindow, TokenCount[]>;
+
+/** Tokens per window for a group without a place. */
+function rankPlaceless(wallets: readonly ScopeWallet[], buys: readonly BuyEvent[], asOf: number): HotByWindow {
+  // The same blocks as on the map, so comparing two windows never points at fewer than three wallets.
+  const tokens = splitByToken(buys, new Map(), asOf);
+  const rank = (window: HeatWindow) =>
+    rankChosen({
+      wallets,
+      buys,
+      tokens: new Map([...tokens].map(([mint, blocks]) => [mint, walletsOf(blocks[window])])),
+      window,
+      asOf,
+    });
+  return { '1h': rank('1h'), '24h': rank('24h'), '7d': rank('7d') };
+}
+
+/** The sample's tokens per window, most buyers first. Counts only, without any place: we do not know where they are. */
+export interface SampleView {
+  size: number;
+  /** Null while the sample is empty. */
+  readAt: number | null;
+  hot: HotByWindow;
+}
+
+export function buildSampleView({ wallets, buys, readAt }: Sample, asOf: number): SampleView {
+  const hot = rankPlaceless(
+    wallets.map((wallet) => ({ wallet, tier: 'seeker' })),
+    buys,
+    asOf,
+  );
+  // Each wallet is read only every 2 hours, so the latest half hour always looks quiet: no trend for 1 h.
+  return { size: wallets.length, readAt, hot: { ...hot, '1h': hot['1h'].map((t) => ({ ...t, trend: null })) } };
+}
+
+/**
+ * What the people in one room bought. Never where they are: someone could invite you into a room with two
+ * accounts of their own, and the room's map would then show your area.
+ */
+export interface RoomView {
+  /** Null when fewer than 3 count. */
+  people: number | null;
+  hot: HotByWindow;
+}
+
+export function buildRoomView({ wallets, buys }: RoomPeople, asOf: number): RoomView {
+  return { people: wallets.length >= K_ANON ? wallets.length : null, hot: rankPlaceless(wallets, buys, asOf) };
 }
 
 /** Counts only. Nothing here identifies a wallet. */
@@ -186,7 +271,7 @@ export function summarise(view: HeatView, scope: HeatScope, window: HeatWindow, 
     // By id: the order by heat would say more than the rounded value.
     .sort((a, b) => (a.id < b.id ? -1 : 1));
 
-  const hot = rankChosen(view, chosen, window).slice(0, MAX_HOT);
+  const hot = rankPeople(view, chosen, window).slice(0, MAX_HOT);
 
   return { cells, hot, people: chosen.people.size >= K_ANON ? chosen.people.size : null };
 }
@@ -215,16 +300,25 @@ function answer(view: HeatView, scope: HeatScope, window: HeatWindow, res: CellR
   return { ...near, area: 'near' as const };
 }
 
+/**
+ * "All Seekers" shows Thermal's own people once they have enough tokens, or at least as many as the sample.
+ * Until then it shows the sample, and says so. The two are never added up.
+ */
+export const showSample = (community: number, sample: number): boolean => community < ENOUGH_HOT && sample > community;
+
+/** People on Thermal only. */
 export interface LocalStats {
   /** Null when fewer than 3. */
   buyers: number | null;
   trend: TrendLabel | null;
-  area: HeatResult['area'];
+  area: Exclude<HeatResult['area'], 'room'>;
+  /** The same token in the sample, only while "All Seekers" shows the sample. */
+  sample?: { buyers: number | null; trend: TrendLabel | null; size: number };
 }
 
 /** One token in one scope, from the same blocks as the map. Nearby first, then the region. */
 export function tokenStats(view: HeatView, scope: HeatScope, window: HeatWindow, mint: string): LocalStats {
-  const count = (s: HeatScope) => rankChosen(view, select(view, s, window, 4), window).find((t) => t.mint === mint);
+  const count = (s: HeatScope) => rankPeople(view, select(view, s, window, 4), window).find((t) => t.mint === mint);
   const stats = (area: LocalStats['area'], t?: TokenCount): LocalStats => ({
     buyers: t?.buyers ?? null,
     trend: t?.trend ?? null,
@@ -239,6 +333,8 @@ export function tokenStats(view: HeatView, scope: HeatScope, window: HeatWindow,
 
 export interface HeatService {
   heat(scope: HeatScope, window: HeatWindow, res: CellResolution): Promise<HeatResult>;
+  /** Only for members: check that first. */
+  room(roomId: string, window: HeatWindow): Promise<HeatResult>;
   top(cell: string): Promise<Pick<HeatResult, 'hot' | 'updatedAt'>>;
   token(mint: string, scope: HeatScope, window: HeatWindow): Promise<LocalStats>;
 }
@@ -252,53 +348,96 @@ export interface HeatDeps {
 
 export function createHeat({ db, market, now }: HeatDeps): HeatService {
   // All answers within a minute come from one view, so they always agree with each other.
-  const views = new TtlCache<{ view: HeatView; updatedAt: number; results: Map<string, Promise<HeatResult>> }>({ now });
+  const views = new TtlCache<{
+    view: HeatView;
+    sample: SampleView;
+    updatedAt: number;
+    results: Map<string, Promise<HeatResult>>;
+  }>({ now });
+  const roomViews = new TtlCache<{ view: RoomView; updatedAt: number }>({ now });
   const tops = new TtlCache<Pick<HeatResult, 'hot' | 'updatedAt'>>({ now });
+
+  const clock = () => {
+    const updatedAt = Math.floor(now() / 1000);
+    // Rounded up: nothing older than its window ever counts.
+    const asOf = Math.ceil(updatedAt / CLOCK_STEP) * CLOCK_STEP;
+    return { updatedAt, asOf, weekAgo: asOf - windowSeconds('7d') };
+  };
+
+  async function withDetails(hot: readonly TokenCount[]): Promise<HotToken[]> {
+    const details = await market.getTokens(hot.map((t) => t.mint));
+    return hot.map(({ mint, ...rest }) => ({
+      mint,
+      ...(details.get(mint) ?? { symbol: null, name: null, image: null, price: null, change24h: null }),
+      ...rest,
+    }));
+  }
 
   const currentView = () =>
     views.wrap('view', CACHE_MS, async () => {
-      const updatedAt = Math.floor(now() / 1000);
-      // Rounded up: nothing older than its window ever counts.
-      const asOf = Math.ceil(updatedAt / CLOCK_STEP) * CLOCK_STEP;
+      const { updatedAt, asOf, weekAgo } = clock();
       const presentSince = asOf - PRESENCE_TTL;
-      const [present, buys] = await Promise.all([
+      const [present, buys, sample] = await Promise.all([
         listPresent(db, presentSince),
-        listBuys(db, asOf - windowSeconds('7d'), presentSince),
+        listBuys(db, weekAgo, presentSince),
+        loadSample(db, weekAgo),
       ]);
-      return { view: buildView(present, buys, asOf), updatedAt, results: new Map() };
+      return { view: buildView(present, buys, asOf), sample: buildSampleView(sample, asOf), updatedAt, results: new Map() };
     });
 
   async function heat(scope: HeatScope, window: HeatWindow, res: CellResolution): Promise<HeatResult> {
-    const { view, updatedAt, results } = await currentView();
+    const { view, sample, updatedAt, results } = await currentView();
     const key = [scope.scope, scope.scope === 'near' ? scope.cell : '', window, res].join(':');
     const cached = results.get(key);
     if (cached) return cached;
     const result = (async () => {
-      const { cells, hot, people, area } = answer(view, scope, window, res);
-      const details = await market.getTokens(hot.map((t) => t.mint));
+      const own = answer(view, scope, window, res);
+      const useSample = scope.scope === 'all' && showSample(own.hot.length, sample.hot[window].length);
+      const hot = useSample ? sample.hot[window].slice(0, MAX_HOT) : own.hot;
       return {
-        cells,
-        hot: hot.map(({ mint, ...rest }) => ({
-          mint,
-          ...(details.get(mint) ?? { symbol: null, name: null, image: null, price: null, change24h: null }),
-          ...rest,
-        })),
-        people,
-        area,
-        updatedAt,
+        ...(useSample ? { source: 'seeker-sample' as const, sampleSize: sample.size } : { source: 'community' as const }),
+        cells: useSample ? [] : own.cells,
+        hot: await withDetails(hot),
+        people: useSample ? null : own.people,
+        area: own.area,
+        updatedAt: (useSample && sample.readAt) || updatedAt,
       };
     })();
     results.set(key, result);
     return result;
   }
 
+  async function room(roomId: string, window: HeatWindow): Promise<HeatResult> {
+    const { view, updatedAt } = await roomViews.wrap(roomId, CACHE_MS, async () => {
+      const { updatedAt, asOf, weekAgo } = clock();
+      return { view: buildRoomView(await loadRoomPeople(db, roomId, weekAgo), asOf), updatedAt };
+    });
+    return {
+      source: 'community',
+      cells: [],
+      hot: await withDetails(view.hot[window].slice(0, MAX_HOT)),
+      people: view.people,
+      area: 'room',
+      updatedAt,
+    };
+  }
+
   return {
     heat,
+    room,
     top: (cell) =>
       tops.wrap(cell, TOP_CACHE_MS, async () => {
         const { hot, updatedAt } = await heat({ scope: 'near', cell }, '24h', 7);
         return { hot: hot.slice(0, TOP_HOT), updatedAt };
       }),
-    token: async (mint, scope, window) => tokenStats((await currentView()).view, scope, window, mint),
+    token: async (mint, scope, window) => {
+      const { view, sample } = await currentView();
+      const own = tokenStats(view, scope, window, mint);
+      if (scope.scope !== 'all') return own;
+      const community = rankPeople(view, select(view, scope, window, 4), window).length;
+      if (!showSample(community, sample.hot[window].length)) return own;
+      const found = sample.hot[window].find((t) => t.mint === mint);
+      return { ...own, sample: { buyers: found?.buyers ?? null, trend: found?.trend ?? null, size: sample.size } };
+    },
   };
 }
