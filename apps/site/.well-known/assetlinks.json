@@ -1,10 +1,13 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "me.prashantx.thermal",
       "sha256_cert_fingerprints": [
+        "C2:69:73:7A:C1:2C:8B:4B:4B:34:9E:AD:DF:18:47:58:F8:2C:C6:A8:5E:4E:7A:2E:75:2A:E2:13:0B:32:41:33",
         "FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C"
       ]
     }
