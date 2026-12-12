@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: 'center',
     minHeight: touch.chip,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
   selected: { backgroundColor: colors.ink, borderColor: colors.ink },

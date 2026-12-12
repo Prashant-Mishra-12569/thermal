@@ -9,7 +9,7 @@ import { copy } from '@/src/copy/strings'
 import { signIn, type SignInStep } from './sign-in'
 import { WalletError, type ThermalWallet } from './types'
 
-const DOMAIN = 'thermal-app.pages.dev'
+const DOMAIN = 'getthermal.pages.dev'
 const STANDARD_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, 'base64'))
 
@@ -24,10 +24,9 @@ function createKey() {
 }
 type Key = ReturnType<typeof createKey>
 
-function inputFor(address: string): SignInInput {
+function serverInput(): SignInInput {
   return {
     domain: DOMAIN,
-    address,
     statement: "Sign in to Thermal. It's free and doesn't move any money.",
     uri: `https://${DOMAIN}`,
     version: '1',
@@ -41,12 +40,12 @@ function inputFor(address: string): SignInInput {
 /** The text the server rebuilds and checks, written out so a library change cannot slip by. */
 const textFor = (address: string) =>
   [
-    'thermal-app.pages.dev wants you to sign in with your Solana account:',
+    'getthermal.pages.dev wants you to sign in with your Solana account:',
     address,
     '',
     "Sign in to Thermal. It's free and doesn't move any money.",
     '',
-    'URI: https://thermal-app.pages.dev',
+    'URI: https://getthermal.pages.dev',
     'Version: 1',
     'Chain ID: solana:mainnet',
     'Nonce: 0123456789abcdef0123456789abcdef',
@@ -56,7 +55,7 @@ const textFor = (address: string) =>
 
 /** Follows the rules of the real verify route, including the one-time nonce. */
 function fakeServer() {
-  const issued = new Set<string>()
+  let open = false
   const state = { rejectWith: null as string | null, verified: [] as { input: SignInInput; output: SignInOutput }[] }
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
   const reject = (code: string) => json({ error: { code, message: 'no' } }, 401)
@@ -65,17 +64,18 @@ function fakeServer() {
     const path = String(url).replace('https://api.test/v1', '')
     const body = init?.body ? JSON.parse(init.body as string) : undefined
     if (path === '/auth/nonce') {
-      issued.add(body.address)
-      return json({ input: inputFor(body.address) })
+      open = true
+      return json({ input: serverInput() })
     }
     if (path !== '/auth/verify') return reject('UNAUTHORIZED')
 
     state.verified.push(body)
     const { output } = body as { output: SignInOutput }
     if (state.rejectWith) return reject(state.rejectWith)
-    if (!issued.delete(body.input.address)) return reject('NONCE_INVALID')
+    if (!open) return reject('NONCE_INVALID')
+    open = false
     const valid = verifyMessageSignature({
-      message: new TextEncoder().encode(textFor(body.input.address)),
+      message: new TextEncoder().encode(textFor(output.account.address)),
       signedMessage: bytes(output.signedMessage),
       signature: bytes(output.signature),
       publicKey: output.account.publicKey ? bytes(output.account.publicKey) : key.publicKey,
@@ -90,7 +90,8 @@ function fakeWallet(signer: Key, saved: boolean) {
     restore: vi.fn<ThermalWallet['restore']>(async () => (saved ? { address: signer.address } : null)),
     connect: vi.fn<ThermalWallet['connect']>(async () => ({ address: signer.address })),
     signIn: vi.fn<NonNullable<ThermalWallet['signIn']>>(async (input) => {
-      const signedMessage = createSignInMessage(input)
+      // Like a real wallet, fills in the account the user picked.
+      const signedMessage = createSignInMessage({ ...input, address: signer.address })
       const { address, publicKey } = signer
       return { address, publicKey, signedMessage, signature: signer.sign(signedMessage) }
     }),
@@ -127,16 +128,17 @@ function setup({ saved = false } = {}) {
 }
 
 describe('normal sign-in', () => {
-  it('connects, signs the server input, and stores the session', async () => {
+  it('connects and signs in one go, and stores the session', async () => {
     const { wallet, run, steps } = setup()
     expect(await run()).toEqual({ status: 'signed-in', address: key.address, tier: 'wallet', flairs: { skr: true } })
     expect(stored).toBe('jwt-1')
-    expect(steps).toEqual(['connecting', 'preparing', 'signing', 'checking'])
-    expect(wallet.signIn).toHaveBeenCalledExactlyOnceWith(inputFor(key.address))
+    expect(steps).toEqual(['preparing', 'signing', 'checking'])
+    expect(wallet.signIn).toHaveBeenCalledExactlyOnceWith(serverInput())
+    expect(wallet.connect).not.toHaveBeenCalled()
     expect(wallet.signMessage).not.toHaveBeenCalled()
 
     const { input, output } = server.state.verified[0]!
-    expect(input).toEqual(inputFor(key.address))
+    expect(input).toEqual(serverInput())
     expect(Object.keys(output).sort()).toEqual(['account', 'signature', 'signedMessage'])
     expect(output.account.address).toBe(key.address)
     for (const value of [output.account.publicKey!, output.signedMessage, output.signature]) {
@@ -146,11 +148,12 @@ describe('normal sign-in', () => {
     expect(bytes(output.signature)).toHaveLength(64)
   })
 
-  it('opens the wallet only once when a connection is saved', async () => {
-    const { wallet, run, steps } = setup({ saved: true })
+  it('asks afresh instead of reusing a saved connection, which wallets may silently refuse', async () => {
+    const { wallet, run } = setup({ saved: true })
     expect((await run()).status).toBe('signed-in')
+    expect(wallet.disconnect).toHaveBeenCalledBefore(wallet.signIn)
+    expect(wallet.signIn).toHaveBeenCalledOnce()
     expect(wallet.connect).not.toHaveBeenCalled()
-    expect(steps).toEqual(['preparing', 'signing', 'checking'])
   })
 })
 
@@ -167,7 +170,7 @@ describe('signing a plain message instead', () => {
     const { run } = setup()
     expect((await run({ signIn: undefined })).status).toBe('signed-in')
     const { input, output } = server.state.verified[0]!
-    expect(input).toEqual(inputFor(key.address))
+    expect(input).toEqual(serverInput())
     const message = new TextEncoder().encode(textFor(key.address))
     expect(output).toEqual({
       account: { address: key.address },
@@ -199,9 +202,10 @@ describe('when the user stops', () => {
 
   it('is calm about a refused connection', async () => {
     const { wallet, run } = setup()
-    wallet.connect.mockRejectedValue(new WalletError('not-authorized'))
+    wallet.signIn.mockRejectedValue(new WalletError('not-authorized'))
     expect(await run()).toEqual(cancelled)
-    expect(server.send).not.toHaveBeenCalled()
+    expect(wallet.signIn).toHaveBeenCalledOnce()
+    expect(server.state.verified).toHaveLength(0)
   })
 
   it('is calm about a refused signature, and does not ask in another way', async () => {
@@ -209,7 +213,6 @@ describe('when the user stops', () => {
     wallet.signIn.mockRejectedValue(new WalletError('cancelled'))
     expect(await run()).toEqual(cancelled)
     expect(wallet.signMessage).not.toHaveBeenCalled()
-    expect(wallet.disconnect).not.toHaveBeenCalled()
     expect(stored).toBeNull()
   })
 
@@ -221,16 +224,16 @@ describe('when the user stops', () => {
 
   it('does not open the wallet again if they never came back to the app', async () => {
     const { wallet, run, waitForForeground } = setup()
-    waitForForeground.mockResolvedValue(false)
-    expect(await run()).toEqual(cancelled)
-    expect(wallet.signIn).not.toHaveBeenCalled()
+    waitForForeground.mockResolvedValueOnce(true).mockResolvedValue(false)
+    expect(await run({ signIn: undefined })).toEqual(cancelled)
+    expect(wallet.signMessage).not.toHaveBeenCalled()
   })
 })
 
 describe('wallet problems', () => {
   it('points to a wallet app when there is none', async () => {
     const { wallet, run } = setup()
-    wallet.connect.mockRejectedValue(new WalletError('no-wallet'))
+    wallet.signIn.mockRejectedValue(new WalletError('no-wallet'))
     expect(await run()).toEqual({
       status: 'no-wallet',
       message: 'No wallet app found. Install Phantom or Solflare, then come back.',
@@ -244,26 +247,11 @@ describe('wallet problems', () => {
     expect(wallet.signIn).toHaveBeenCalledOnce()
     expect(wallet.signMessage).not.toHaveBeenCalled()
     expect(wallet.connect).not.toHaveBeenCalled()
-    expect(wallet.disconnect).not.toHaveBeenCalled()
-  })
-
-  it('forgets a saved connection the wallet refuses, so the next try can work', async () => {
-    const { wallet, run } = setup({ saved: true })
-    wallet.signIn.mockRejectedValueOnce(new WalletError('not-authorized'))
-    expect((await run()).status).toBe('cancelled')
-    expect(wallet.disconnect).toHaveBeenCalledOnce()
-  })
-
-  it('stops when the wallet signed with another account', async () => {
-    const { run } = setup()
-    const result = await run({ signIn: fakeWallet(createKey(), false).signIn })
-    expect(result).toMatchObject({ status: 'failed', code: 'ACCOUNT_CHANGED' })
-    expect(server.state.verified).toHaveLength(0)
   })
 
   it('turns an unexpected crash into plain words', async () => {
     const { run } = setup()
-    const result = await run({ connect: async () => Promise.reject(new Error('boom')) })
+    const result = await run({ signIn: async () => Promise.reject(new Error('boom')) })
     expect(result).toEqual({ status: 'failed', code: 'failed', message: copy.signIn.walletProblem })
   })
 })

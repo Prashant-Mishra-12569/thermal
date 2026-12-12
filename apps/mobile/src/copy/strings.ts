@@ -59,7 +59,6 @@ export const copy = {
     checking: 'Checking your signature…',
     cancelled: 'No worries, nothing was signed.',
     noWallet: 'No wallet app found. Install Phantom or Solflare, then come back.',
-    accountChanged: 'Your wallet is on a different account now. Try again to sign in with it.',
     sessionClosed: 'Your wallet closed before it finished. Try again when you are ready.',
     noResponse: "Your wallet didn't answer. Open it once, then try again.",
     walletProblem: 'Your wallet could not sign the message. Try again, or use another wallet.',

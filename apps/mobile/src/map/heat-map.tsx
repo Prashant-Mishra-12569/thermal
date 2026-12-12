@@ -1,5 +1,5 @@
 import { Camera, GeoJSONSource, Layer, Map, type CameraRef } from '@maplibre/maplibre-react-native'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import type { HeatCell } from '@/src/api/schemas'
@@ -19,14 +19,17 @@ export interface HeatMapProps {
   /** Show the dot only for the user's own rough area. */
   showYou: boolean
   cells: readonly HeatCell[]
-  /** Space covered by the bottom sheet. */
-  bottomInset: number
+  /** Space the bottom sheet covers when it is low, and when it is half open. */
+  sheetPeek: number
+  sheetHalf: number
   onZoom: (zoom: number) => void
 }
 
-export function HeatMap({ cell, showYou, cells, bottomInset, onZoom }: HeatMapProps) {
+export function HeatMap({ cell, showYou, cells, sheetPeek, sheetHalf, onZoom }: HeatMapProps) {
   const camera = useRef<CameraRef>(null)
   const reduceMotion = useReducedMotion()
+  // A move asked for before the map has loaded is lost.
+  const [loaded, setLoaded] = useState(false)
   const hexes = useMemo(() => toFeatures(cells), [cells])
   const center = useMemo(() => (cell ? cellCenter(cell) : null), [cell])
   const you = useMemo(
@@ -39,20 +42,24 @@ export function HeatMap({ cell, showYou, cells, bottomInset, onZoom }: HeatMapPr
   )
 
   useEffect(() => {
+    if (!loaded) return
+    // Centres on the part of the map above the sheet.
+    const padding = { top: 0, right: 0, bottom: sheetHalf, left: 0 }
     const stop = center
-      ? { center, zoom: HOME_ZOOM, pitch: motion.mapIntro.to.pitch }
-      : { center: [60, 20] as [number, number], zoom: WORLD_ZOOM, pitch: 0 }
+      ? { center, padding, zoom: HOME_ZOOM, pitch: motion.mapIntro.to.pitch }
+      : { center: [60, 20] as [number, number], padding, zoom: WORLD_ZOOM, pitch: 0 }
     if (reduceMotion) camera.current?.jumpTo(stop)
     else camera.current?.flyTo({ ...stop, duration: motion.mapIntro.duration })
-  }, [center, reduceMotion])
+  }, [center, loaded, reduceMotion, sheetHalf])
 
   return (
     <Map
       attribution
-      attributionPosition={{ bottom: bottomInset + 8, right: 8 }}
+      attributionPosition={{ bottom: sheetPeek + 8, right: 8 }}
       compass={false}
       logo={false}
       mapStyle={STYLE_URL}
+      onDidFinishLoadingMap={() => setLoaded(true)}
       onRegionDidChange={(event) => onZoom(event.nativeEvent.zoom)}
       style={StyleSheet.absoluteFill}
       touchRotate={false}

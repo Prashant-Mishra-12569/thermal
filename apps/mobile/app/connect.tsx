@@ -12,7 +12,6 @@ import { typography } from '@/src/theme/typography'
 import { signIn, waitForForeground, type SignInStep } from '@/src/wallet'
 
 const STEP_LABEL: Record<SignInStep, string> = {
-  connecting: copy.signIn.waitingForWallet,
   preparing: copy.signIn.preparing,
   signing: copy.signIn.waitingForWallet,
   checking: copy.signIn.checking,
@@ -29,7 +28,7 @@ export default function Connect() {
     if (running.current) return
     running.current = true
     setNotice(null)
-    setStep('connecting')
+    setStep('preparing')
     const result = await signIn({ wallet, api, tokens, waitForForeground, onStep: setStep })
     running.current = false
     setStep(null)

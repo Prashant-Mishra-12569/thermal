@@ -43,12 +43,11 @@ export function HexCluster({ variant }: { variant: 0 | 1 | 2 }) {
     [[1, 1, colors.heat2]],
   ]
   return (
-    <Svg aria-hidden height={230} viewBox="-10 -10 280 260" width="100%">
+    <Svg aria-hidden height={230} viewBox="-8 -8 296 272" width="100%">
       {patches[variant]!.map(([x, y, color]) => (
         <Path
           d={HEX}
           fill={color}
-          fillOpacity={0.85}
           key={`${x}:${y}`}
           stroke={color}
           strokeLinejoin="round"

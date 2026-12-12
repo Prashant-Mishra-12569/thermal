@@ -6,7 +6,8 @@ const flairsSchema = z.object({ skr: z.boolean() })
 /** Loose on purpose: a field we don't know must still reach the wallet and go back to the server. */
 export const signInInputSchema = z.looseObject({
   domain: z.string().min(1),
-  address: z.string().min(1),
+  // Left out: the wallet fills in the account the user picks.
+  address: z.string().min(1).optional(),
   statement: z.string(),
   uri: z.string(),
   version: z.string(),

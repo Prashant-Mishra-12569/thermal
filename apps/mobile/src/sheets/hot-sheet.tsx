@@ -65,7 +65,8 @@ export function HotSheet({ heat, loading, error, failedAt, onRetry, trending }: 
               {SCOPES.map((s) => (
                 <Chip key={s} label={copy.heat.scope[s]} onPress={() => setScope(s)} selected={scope === s} />
               ))}
-              <View style={styles.divider} />
+            </View>
+            <View style={styles.chips}>
               {WINDOWS.map((w) => (
                 <Chip
                   accessibilityLabel={copy.heat.windowLabel[w]}
@@ -131,11 +132,10 @@ const styles = StyleSheet.create({
   shadow: { ...elevation.sheet, borderRadius: radius.sheet },
   handle: { backgroundColor: colors.ink3, width: 40 },
   content: { paddingBottom: spacing.giant, paddingHorizontal: screenPadding },
-  header: { gap: spacing.md, paddingBottom: spacing.sm },
+  header: { gap: spacing.sm, paddingBottom: spacing.sm },
   title: { ...typography.title, color: colors.ink },
   section: { ...typography.headline, color: colors.ink },
   subtitle: { ...typography.caption, color: colors.ink2 },
   chips: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap' },
-  divider: { backgroundColor: colors.hairline, height: 24, marginHorizontal: spacing.xs, width: 1 },
   footer: { ...typography.caption, color: colors.ink2, paddingTop: spacing.lg },
 })

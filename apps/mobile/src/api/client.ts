@@ -21,7 +21,7 @@ import type { TokenStore } from './token-store'
 
 export interface ApiClient {
   auth: {
-    nonce(address: string): Promise<SignInInput>
+    nonce(): Promise<SignInInput>
     verify(body: { input: SignInInput; output: SignInOutput }): Promise<SignInSession>
   }
   me: {
@@ -113,8 +113,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   return {
     auth: {
-      nonce: async (address) =>
-        (await request('POST', '/auth/nonce', { schema: nonceResponseSchema, body: { address } })).input,
+      nonce: async () => (await request('POST', '/auth/nonce', { schema: nonceResponseSchema, body: {} })).input,
       verify: (body) =>
         request('POST', '/auth/verify', { schema: verifyResponseSchema, body, timeoutMs: VERIFY_TIMEOUT_MS }),
     },

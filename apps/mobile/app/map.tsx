@@ -30,10 +30,11 @@ export default function MapScreen() {
   return (
     <View style={styles.screen}>
       <HeatMap
-        bottomInset={height * 0.18}
         cell={scope === 'all' ? null : (area?.cell ?? null)}
         cells={heat.data?.cells ?? NO_CELLS}
         onZoom={(z) => setZoom(zoomStep(z))}
+        sheetHalf={height * 0.5}
+        sheetPeek={height * 0.18}
         showYou={area?.source === 'shared' && !ghost}
       />
       <View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + spacing.sm }]}>

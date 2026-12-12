@@ -66,10 +66,10 @@ describe('requests', () => {
   it('asks for a nonce without a token and returns the input untouched, unknown fields included', async () => {
     const input = { ...INPUT, requestId: 'r-1' }
     const { api, send } = setup(async () => json({ input }))
-    expect(await api.auth.nonce('W')).toEqual(input)
+    expect(await api.auth.nonce()).toEqual(input)
     const [url, init] = send.mock.calls[0]!
     expect(url).toBe('https://api.test/v1/auth/nonce')
-    expect(init).toMatchObject({ method: 'POST', body: '{"address":"W"}' })
+    expect(init).toMatchObject({ method: 'POST', body: '{}' })
     expect(init!.headers).not.toHaveProperty('Authorization')
   })
 
@@ -158,7 +158,7 @@ describe('errors', () => {
     [418, 'SOMETHING_NEW', copy.states.unknownError],
   ])('%i %s becomes friendly words', async (status, code, message) => {
     const { api } = setup(async () => failure(status, code))
-    expect(await rejection(api.auth.nonce('W'))).toMatchObject({ code, status, message })
+    expect(await rejection(api.auth.nonce())).toMatchObject({ code, status, message })
   })
 
   it('reads how long to wait', async () => {
