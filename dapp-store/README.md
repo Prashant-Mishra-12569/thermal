@@ -38,7 +38,7 @@ First release.
 |---|---|
 | `assets/icon-512.png` | 512 × 512, no transparency |
 | `assets/banner-1200x600.png` | 1200 × 600 |
-| `assets/screenshots/` | 4 to 8 images, all the same size, 9:16, at least 1080 px wide |
+| `assets/screenshots/` | 6 images, 1350 × 2400 (9:16) |
 
 ## Release
 
