@@ -26,6 +26,9 @@ const points = (x, y, r) =>
 const HEAT = [[0.9, '#e8336b'], [0.7, '#ff6a3d'], [0.45, '#ff9f5a'], [0.2, '#ffd29a'], [0, '#fff1dc']]
 const heatColor = (h) => HEAT.find(([stop]) => h >= stop)[1]
 
+/** Width of a token's hexagon in px. `h` compares its buyers with the first one's. */
+const bloomSize = (h) => Math.min(1, innerWidth / 1300 + 0.3) * (78 + 122 * Math.sqrt(h))
+
 const fetchJson = async (path) => {
   const response = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(20_000) })
   if (!response.ok) throw new Error(String(response.status))
@@ -46,7 +49,7 @@ const tokens = new Map()
 async function showLive() {
   const heat = await fetchJson('/heat?scope=all&window=7d')
   const hot = heat.hot.filter((t) => t.symbol).slice(0, 8)
-  if (!hot.length) return
+  if (!hot.length) throw new Error('nothing to show')
   const [first] = hot
   const sample = heat.source === 'seeker-sample'
 
@@ -74,7 +77,7 @@ async function showLive() {
     ...hot.map((token) => {
       tokens.set(token.mint, token)
       const h = token.buyers / most
-      const size = Math.min(1, innerWidth / 1300 + 0.3) * (78 + 122 * Math.sqrt(h))
+      const size = bloomSize(h)
       const tile = make('button', { type: 'button', class: 'bloom', onclick: () => pick(token.mint, true) })
       tile.style.setProperty('--size', `${size}px`)
       // Long names get smaller, so they stay inside.
@@ -87,7 +90,6 @@ async function showLive() {
       return tile
     }),
   )
-  $('#live').hidden = false
   return hot
 }
 
@@ -168,33 +170,63 @@ async function pick(mint, scroll = false) {
   }
 }
 
-async function showPicker(hot) {
-  const trending = await fetchJson('/trending').catch(() => ({ pools: [] }))
-  const list = (hot ?? []).slice(0, 3).map(({ mint, symbol }) => ({ mint, symbol }))
-  // What everyone on Solana is chasing right now. These are the ones that tend to break apart.
-  for (const { mint, symbol } of trending.pools) {
-    if (list.length < 7 && symbol && !list.some((t) => t.mint === mint)) list.push({ mint, symbol })
-  }
-  if (!list.length) return
-  for (const token of list) if (!tokens.has(token.mint)) tokens.set(token.mint, token)
-  $('#picker').replaceChildren(
-    ...list.map(({ mint, symbol }) =>
-      make('button', { type: 'button', 'data-mint': mint, 'aria-pressed': 'false', onclick: () => pick(mint) }, symbol),
-    ),
+/** There from the first moment, so the page does not jump when the live ones arrive. */
+const KNOWN = [
+  ['SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3', 'SKR'],
+  ['JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', 'JUP'],
+  ['DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', 'BONK'],
+]
+
+function addToPicker(mint, symbol) {
+  if ($(`#picker [data-mint="${CSS.escape(mint)}"]`)) return
+  if (!tokens.has(mint)) tokens.set(mint, { mint, symbol })
+  $('#picker').append(
+    make('button', { type: 'button', 'data-mint': mint, 'aria-pressed': 'false', onclick: () => pick(mint) }, symbol),
   )
-  $('#safety').hidden = false
+}
+
+async function showPicker() {
+  for (const [mint, symbol] of KNOWN) addToPicker(mint, symbol)
+  // What everyone on Solana is chasing right now. These are the ones that tend to break apart.
+  const trending = fetchJson('/trending').catch(() => ({ pools: [] }))
+  const added = trending.then(({ pools }) => {
+    const fresh = pools.filter((p) => p.symbol && !KNOWN.some(([mint]) => mint === p.mint))
+    const unique = fresh.filter((p, n) => fresh.findIndex((q) => q.mint === p.mint) === n).slice(0, 4)
+    for (const { mint, symbol } of unique) addToPicker(mint, symbol)
+    return unique[0]?.mint
+  })
   // Ask only when someone gets there: every check costs real work.
   const seen = new IntersectionObserver(([entry]) => {
     if (!entry.isIntersecting) return
     seen.disconnect()
-    if (!wanted) void pick(list[Math.min(3, list.length - 1)].mint)
-  }, { threshold: 0.3 })
+    void added.then((mint) => {
+      if (!wanted) void pick(mint ?? KNOWN[2][0])
+    })
+  }, { threshold: 0.2 })
   seen.observe($('#safety'))
 }
 
 buildHexagon()
 setSides([])
-showLive().catch(() => undefined).then(showPicker)
+$('#verdict-title').textContent = 'Pick a token'
+void showPicker()
+
+// Cold hexagons hold the place until the numbers are here.
+$('#live-row').replaceChildren(
+  ...Array.from({ length: 8 }, (_, i) => {
+    const tile = make('div', { class: 'bloom cold' })
+    tile.style.setProperty('--size', `${bloomSize(i ? 0.3 : 1)}px`)
+    const svg = make('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' })
+    svg.append(shape('polygon', { points: points(50, 50, 46), fill: '#f2ede5', stroke: '#f2ede5', 'stroke-width': 7, 'stroke-linejoin': 'round' }))
+    tile.append(svg)
+    return tile
+  }),
+)
+showLive().catch(() => {
+  $('#live-sentence').textContent = 'See what Seeker owners buy, and what they keep.'
+  $('#live-source').textContent = 'The live numbers do not answer right now. The app shows them as soon as they are back.'
+  $('#live-row').replaceChildren()
+})
 
 // ---------------------------------------------------------------- three people
 
