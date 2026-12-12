@@ -77,7 +77,18 @@ export const tokenBundleSchema = z.object({
   // Strict on purpose: a verdict we don't know must never pass as a good one.
   safety: z.object({
     verdict: z.enum(['healthy', 'careful', 'red']),
-    checks: z.array(z.object({ id: z.string(), level: levelSchema, text: z.string().min(1) })),
+    checks: z.array(
+      z.object({
+        id: z.string(),
+        level: levelSchema,
+        text: z.string().min(1),
+        /** The same as a short question and answer. Missing from older servers. */
+        label: z.string().optional(),
+        value: z.string().optional(),
+        /** Why it matters. Null when it is fine. */
+        why: z.string().nullish(),
+      }),
+    ),
     someUnavailable: z.boolean(),
   }),
   pool: z.object({ address: z.string(), dex: z.string().nullable(), url: z.string() }).nullable(),

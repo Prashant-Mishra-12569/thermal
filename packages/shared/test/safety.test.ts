@@ -103,6 +103,31 @@ describe('safety checks', () => {
     expect(at('yes')).toEqual(['risk', 'Your tokens could be frozen']);
   });
 
+  it('every check also has a question, an answer, and a reason when it matters', () => {
+    const healthy = buildSafetyCard(input()).checks;
+    expect(Object.fromEntries(healthy.map((c) => [c.label, c.value]))).toEqual({
+      'Sell $10 now': '$9.97 back',
+      'Can more be made?': 'No',
+      'Can it be frozen?': 'No',
+      'Biggest wallets hold': '21%',
+      'Money to trade with': '$1.2M',
+      'Started trading': '2 months ago',
+      'Price today': '+3.2%',
+      'GeckoTerminal score': '80 of 100',
+      'Money pulled today': 'Nothing big',
+      'Creator holds': '2%',
+      'Unusual trades': '0%',
+    });
+    expect(healthy.every((c) => c.why === null)).toBe(true);
+    const bad = buildSafetyCard(
+      input({ holders: { wallets: 3.3, vaults: 61 }, tokenInfo: info({ mint_authority: 'yes' }) }),
+    ).checks.filter((c) => c.level !== 'ok');
+    expect(bad.map((c) => [c.value, c.why])).toEqual([
+      ['Yes', 'New supply can lower the value of yours.'],
+      ['3%, plus 61% in vaults', 'If they sell together, the price can drop fast.'],
+    ]);
+  });
+
   it('does not guess when an authority is null or unclear', () => {
     for (const value of [null, '', 'unknown']) {
       const tokenInfo = info({ mint_authority: value, freeze_authority: value });
@@ -142,7 +167,7 @@ describe('safety checks', () => {
   it('price move: doubled, halved, crashed', () => {
     const at = (change24h: number | null) => check('price_move', { change24h });
     expect(at(99.9)?.[0]).toBe('ok');
-    expect(at(411.4)).toEqual(['warn', 'The price jumped 411% in a day, and can fall as fast']);
+    expect(at(411.4)).toEqual(['warn', 'The price jumped 411% in a day']);
     expect(at(-49.9)?.[0]).toBe('ok');
     expect(at(-50)?.[0]).toBe('warn');
     expect(at(-85)).toEqual(['risk', 'The price fell 85% in a day']);

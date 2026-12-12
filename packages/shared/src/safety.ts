@@ -1,5 +1,5 @@
 import { COPY } from './copy';
-import { compactUsd, timeAgo } from './format';
+import { compactUsd, formatPct, timeAgo } from './format';
 import { isoToUnix, toNumber } from './parse';
 import type { LiquidityEvent, Pool, TokenInfo } from './schemas';
 
@@ -27,7 +27,13 @@ const NEEDED_FOR_HEALTHY: readonly SafetyCheckId[] = ['mint_authority', 'freeze_
 export interface SafetyCheck {
   id: SafetyCheckId;
   level: CheckLevel;
+  /** The finding as a full sentence. */
   text: string;
+  /** The same as a short question and answer, for a list. */
+  label: string;
+  value: string;
+  /** Why it matters. Null when it is fine. */
+  why: string | null;
 }
 
 export interface SafetyCard {
@@ -79,12 +85,13 @@ export interface SafetyInput {
   trades?: { total: number; anomalous: number } | null;
 }
 
-type Result = Omit<SafetyCheck, 'id'> | null;
+type Result = Pick<SafetyCheck, 'level' | 'text' | 'value'> | null;
 type Maybe<T> = T | null | undefined;
 
-const ok = (text: string): Result => ({ level: 'ok', text });
-const warn = (text: string): Result => ({ level: 'warn', text });
-const risk = (text: string): Result => ({ level: 'risk', text });
+const ok = (text: string, value: string): Result => ({ level: 'ok', text, value });
+const warn = (text: string, value: string): Result => ({ level: 'warn', text, value });
+const risk = (text: string, value: string): Result => ({ level: 'risk', text, value });
+const { safety, answer } = COPY;
 
 const DAY = 86400;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -117,34 +124,33 @@ const dollars = (value: number) => `$${value.toFixed(2).replace('.00', '')}`;
  */
 function checkSelling({ tokenInfo, powers, sale }: SafetyInput): Result {
   const listed = String(tokenInfo?.is_honeypot ?? '').trim().toLowerCase();
-  if (listed === 'true' || listed === 'yes') return risk(COPY.safety.honeypot);
-  if (powers?.untradeable) return risk(COPY.safety.untradeable);
-  if (powers?.canTakeBack) return risk(COPY.safety.canTakeBack);
-  if (powers && powers.transferFeePct >= 10) return risk(COPY.safety.transferFee(wholePct(powers.transferFeePct)));
-  if (sale === 'no_route') return warn(COPY.safety.noBuyer);
+  if (listed === 'true' || listed === 'yes') return risk(safety.honeypot, answer.blocked);
+  if (powers?.untradeable) return risk(safety.untradeable, answer.blocked);
+  if (powers?.canTakeBack) return risk(safety.canTakeBack, answer.canTakeBack);
+  const fee = wholePct(powers?.transferFeePct ?? 0);
+  if (powers && powers.transferFeePct >= 10) return risk(safety.transferFee(fee), answer.fee(fee));
+  if (sale === 'no_route') return warn(safety.noBuyer, answer.noBuyer);
 
   const back = sale && sale.usd > 0 ? (sale.backUsd / sale.usd) * 100 : null;
-  if (sale && back !== null && back < 70) return risk(COPY.safety.sellLoses(dollars(sale.usd), dollars(sale.backUsd)));
-  if (powers?.transferHook) return warn(COPY.safety.transferHook);
-  if (powers && powers.transferFeePct >= 1) return warn(COPY.safety.transferFee(wholePct(powers.transferFeePct)));
+  const text = sale && back !== null ? [dollars(sale.usd), dollars(sale.backUsd)] as const : null;
+  if (text && back! < 70) return risk(safety.sellLoses(...text), answer.back(text[1]));
+  if (powers?.transferHook) return warn(safety.transferHook, answer.extraCode);
+  if (powers && powers.transferFeePct >= 1) return warn(safety.transferFee(fee), answer.fee(fee));
   // Needs both: a price alone does not show what the token's settings allow.
-  if (sale && back !== null && powers) {
-    const text = COPY.safety.testSale(dollars(sale.usd), dollars(sale.backUsd));
-    return back < 90 ? warn(text) : ok(text);
-  }
-  return listed === 'false' || listed === 'no' ? ok(COPY.safety.canSell) : null;
+  if (text && powers) return (back! < 90 ? warn : ok)(safety.testSale(...text), answer.back(text[1]));
+  return listed === 'false' || listed === 'no' ? ok(safety.canSell, answer.works) : null;
 }
 
 function checkMint(info: Maybe<TokenInfo>): Result {
   const state = authorityState(info?.mint_authority);
   if (state === 'unknown') return null;
-  return state === 'none' ? ok(COPY.safety.mintLocked) : warn(COPY.safety.mintOpen);
+  return state === 'none' ? ok(safety.mintLocked, answer.no) : warn(safety.mintOpen, answer.yes);
 }
 
 function checkFreeze(info: Maybe<TokenInfo>): Result {
   const state = authorityState(info?.freeze_authority);
   if (state === 'unknown') return null;
-  return state === 'none' ? ok(COPY.safety.freezeNone) : risk(COPY.safety.freezeOpen);
+  return state === 'none' ? ok(safety.freezeNone, answer.no) : risk(safety.freezeOpen, answer.yes);
 }
 
 /** Old and deep enough that a few big wallets are a smaller danger. */
@@ -161,43 +167,45 @@ function checkHolders(holders: Maybe<HolderSplit>, established: boolean): Result
   const wallets = positive(holders?.wallets);
   const vaults = positive(holders?.vaults);
   if (wallets === null || vaults === null) return null;
-  const text =
-    vaults >= 5 ? COPY.safety.holderSplit(wholePct(wallets), wholePct(vaults)) : COPY.safety.topHolders(wholePct(wallets));
-  if (wallets > 60) return established ? warn(text) : risk(text);
-  return wallets >= 30 || vaults > 50 ? warn(text) : ok(text);
+  const held = wholePct(wallets);
+  const text = vaults >= 5 ? safety.holderSplit(held, wholePct(vaults)) : safety.topHolders(held);
+  const value = vaults >= 5 ? answer.holderSplit(held, wholePct(vaults)) : held;
+  if (wallets > 60) return (established ? warn : risk)(text, value);
+  return (wallets >= 30 || vaults > 50 ? warn : ok)(text, value);
 }
 
 function checkLiquidity(pool: Maybe<Pool>): Result {
   const reserve = positive(pool?.reserve_in_usd);
   if (reserve === null) return null;
   const usd = compactUsd(reserve);
-  if (reserve < 50_000) return risk(COPY.safety.liquidityLow(usd));
-  return reserve <= 250_000 ? warn(COPY.safety.liquidity(usd)) : ok(COPY.safety.liquidity(usd));
+  if (reserve < 50_000) return risk(safety.liquidityLow(usd), usd);
+  return (reserve <= 250_000 ? warn : ok)(safety.liquidity(usd), usd);
 }
 
 function checkAge(pool: Maybe<Pool>, now: number): Result {
   const created = isoToUnix(pool?.pool_created_at);
   if (created === null) return null;
   const age = now - created;
-  const text = COPY.safety.age(timeAgo(now, created));
-  return age < DAY ? risk(text) : age <= 7 * DAY ? warn(text) : ok(text);
+  const ago = timeAgo(now, created);
+  return (age < DAY ? risk : age <= 7 * DAY ? warn : ok)(safety.age(ago), ago);
 }
 
 /** Doubled, halved or worse within a day. */
 function checkMove(change24h: Maybe<number>): Result {
   if (change24h === null || change24h === undefined || !Number.isFinite(change24h)) return null;
   const pct = `${Math.round(Math.abs(change24h))}%`;
-  if (change24h <= -80) return risk(COPY.safety.fell(pct));
-  if (change24h <= -50) return warn(COPY.safety.fell(pct));
-  return change24h >= 100 ? warn(COPY.safety.jumped(pct)) : ok(COPY.safety.steady);
+  const value = formatPct(change24h, { signed: true });
+  if (change24h <= -80) return risk(safety.fell(pct), value);
+  if (change24h <= -50) return warn(safety.fell(pct), value);
+  return change24h >= 100 ? warn(safety.jumped(pct), value) : ok(safety.steady, value);
 }
 
 function checkScore(info: Maybe<TokenInfo>): Result {
   const score = positive(info?.gt_score);
   if (score === null) return null;
   // Rounded down so the number shown always matches the level.
-  const text = COPY.safety.gtScore(Math.floor(score));
-  return score < 40 ? risk(text) : score < 70 ? warn(text) : ok(text);
+  const shown = Math.floor(score);
+  return (score < 40 ? risk : score < 70 ? warn : ok)(safety.gtScore(shown), answer.score(shown));
 }
 
 /** Biggest single removal in 24 h, as a share of the pool before that removal. */
@@ -214,17 +222,18 @@ function checkPull(events: SafetyInput['liquidityEvents'], pool: Maybe<Pool>, no
     if (kind !== 'remove' || ts === null || removed === null) incomplete = true;
     else if (removed > 0) biggest = Math.max(biggest, removed / (reserve + removed));
   }
-  if (biggest > 0.5) return risk(COPY.safety.pullBig);
+  const value = wholePct(biggest * 100);
+  if (biggest > 0.5) return risk(safety.pullBig, value);
   // An unreadable event could be a bigger pull, so do not guess.
   if (incomplete) return null;
-  return biggest > 0.2 ? warn(COPY.safety.pullSome) : ok(COPY.safety.pullNone);
+  return biggest > 0.2 ? warn(safety.pullSome, value) : ok(safety.pullNone, answer.noPull);
 }
 
 function checkCreator(info: Maybe<TokenInfo>): Result {
   const share = positive(info?.developer_holding_percentage);
   if (share === null) return null;
-  const text = COPY.safety.creatorShare(wholePct(share));
-  return share > 15 ? risk(text) : share >= 5 ? warn(text) : ok(text);
+  const pct = wholePct(share);
+  return (share > 15 ? risk : share >= 5 ? warn : ok)(safety.creatorShare(pct), pct);
 }
 
 function checkTrading(trades: SafetyInput['trades']): Result {
@@ -232,8 +241,9 @@ function checkTrading(trades: SafetyInput['trades']): Result {
   const anomalous = positive(trades?.anomalous);
   if (total === null || anomalous === null || total === 0) return null;
   const pct = (anomalous * 100) / total;
-  if (pct > 30) return risk(COPY.safety.tradingUnusual);
-  return pct >= 10 ? warn(COPY.safety.tradingSomeUnusual) : ok(COPY.safety.tradingNormal);
+  const value = wholePct(pct);
+  if (pct > 30) return risk(safety.tradingUnusual, value);
+  return pct >= 10 ? warn(safety.tradingSomeUnusual, value) : ok(safety.tradingNormal, value);
 }
 
 /**
@@ -266,7 +276,7 @@ export function buildSafetyCard(input: SafetyInput): SafetyCard {
   const checks: SafetyCheck[] = [];
   for (const id of SAFETY_CHECK_IDS) {
     const result = results[id];
-    if (result) checks.push({ id, ...result });
+    if (result) checks.push({ id, ...result, label: COPY.label[id], why: result.level === 'ok' ? null : COPY.why[id] });
   }
   const complete = NEEDED_FOR_HEALTHY.every((id) => results[id]);
   // Ten accounts with most of the supply decide the price between them, locked or not.

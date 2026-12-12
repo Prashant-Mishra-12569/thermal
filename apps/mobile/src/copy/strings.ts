@@ -1,3 +1,5 @@
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
+
 /** Every word the app shows. Voice: warm, short, human, honest. No hype, no blame. */
 export const copy = {
   common: {
@@ -131,8 +133,22 @@ export const copy = {
   },
 
   safety: {
-    title: 'Safety check',
     someUnavailable: 'Some checks unavailable',
+    /** The six sides of the hexagon. */
+    sides: { selling: 'Selling', rules: 'Rules', owners: 'Owners', trading: 'Trading', age: 'Age', money: 'Money' },
+    sideLevel: { ok: 'fine', warn: 'be careful', risk: 'red flag', none: 'not checked' },
+    summary: {
+      clear: 'We checked six sides and found nothing to worry about.',
+      incomplete: "Nothing bad found, but we couldn't check everything.",
+      warns: (count: number, symbol: string) =>
+        count === 1
+          ? `One thing to know before you buy ${symbol}.`
+          : `${COUNT[count] ?? count} things to know before you buy ${symbol}.`,
+      risks: (count: number, symbol: string) =>
+        count === 1
+          ? `One serious problem with ${symbol}.`
+          : `${COUNT[count] ?? count} serious problems with ${symbol}.`,
+    },
     noChecks: "We couldn't check this token right now. Be extra careful.",
     /** Read aloud before each line, where the icon is on screen. */
     level: { ok: 'Good', warn: 'Careful', risk: 'Red flag' },

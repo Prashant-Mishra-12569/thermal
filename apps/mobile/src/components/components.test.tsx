@@ -14,6 +14,8 @@ import {
   SkeletonRows,
   TokenRow,
 } from '@/src/components'
+import type { SafetyCheck } from '@/src/api/schemas'
+import type { SafetyCardProps } from '@/src/components/safety-card'
 import { copy } from '@/src/copy/strings'
 
 // Native image view, not available in tests.
@@ -98,38 +100,62 @@ describe('Pill', () => {
 })
 
 describe('SafetyCard', () => {
+  const check = (id: string, level: SafetyCheck['level'], text: string, value = 'No') =>
+    ({ id, level, text, label: `${id}?`, value, why: level === 'ok' ? null : `${id} matters` }) as const
   const checks = [
-    { id: 'honeypot', level: 'ok', text: 'You can sell it (not a honeypot)' },
-    { id: 'mint_authority', level: 'warn', text: 'The creator can still print more' },
-    { id: 'freeze_authority', level: 'risk', text: 'Your tokens could be frozen' },
-  ] as const
+    check('honeypot', 'ok', 'You can sell it', '$9.97 back'),
+    check('mint_authority', 'warn', 'The creator can still print more'),
+    check('freeze_authority', 'risk', 'Your tokens could be frozen'),
+    check('liquidity', 'ok', '$900k available to trade', '$900k'),
+  ]
+  const card = (over: Partial<SafetyCardProps> = {}) =>
+    render(<SafetyCard checks={checks} label="JTO" someUnavailable={false} verdict="red" {...over} />)
 
-  it('shows every check as an icon and words, and says it is not advice', async () => {
-    const screen = await render(<SafetyCard checks={[...checks]} someUnavailable={false} />)
-    for (const icon of ['✓', '!', '✕']) expect(screen.getByText(icon, { includeHiddenElements: true })).toBeTruthy()
-    expect(screen.getByLabelText('Good: You can sell it (not a honeypot)')).toBeTruthy()
-    expect(screen.getByLabelText('Careful: The creator can still print more')).toBeTruthy()
-    expect(screen.getByLabelText('Red flag: Your tokens could be frozen')).toBeTruthy()
+  it('says the verdict, the reasons with the serious one first, and the facts that are fine', async () => {
+    const screen = await card()
+    expect(screen.getByRole('header', { name: copy.safety.verdict.red })).toBeTruthy()
+    expect(screen.getByText('One serious problem with JTO.')).toBeTruthy()
+    const problems = screen.getAllByLabelText(/^(Careful|Red flag): /).map((e) => e.props.accessibilityLabel)
+    expect(problems).toEqual([
+      'Red flag: Your tokens could be frozen. freeze_authority matters',
+      'Careful: The creator can still print more. mint_authority matters',
+    ])
+    expect(screen.getByText('$9.97 back')).toBeTruthy()
     expect(screen.getByText(copy.safety.footer)).toBeTruthy()
-    expect(screen.queryByText(copy.safety.someUnavailable)).toBeNull()
   })
 
-  it('shows plain information without calling it good or bad', async () => {
-    const info = { id: 'new', level: 'info', text: 'Includes exchange wallets' } as const
-    const screen = await render(<SafetyCard checks={[info]} someUnavailable={false} />)
-    expect(screen.getByLabelText('Includes exchange wallets')).toBeTruthy()
-    expect(screen.getByText('i', { includeHiddenElements: true })).toBeTruthy()
+  it('describes the hexagon in words: the worst answer on each side, and what was not checked', async () => {
+    const screen = await card()
+    expect(
+      screen.getByLabelText(
+        'Selling: fine, Rules: red flag, Owners: not checked, Trading: not checked, Age: not checked, Money: fine',
+      ),
+    ).toBeTruthy()
   })
 
-  it('says when some checks are missing', async () => {
-    const screen = await render(<SafetyCard checks={[...checks]} someUnavailable />)
-    expect(screen.getByText(copy.safety.someUnavailable)).toBeTruthy()
+  it('says how much there is to know', async () => {
+    const warn = (id: string) => check(id, 'warn', id)
+    const cases: [Partial<SafetyCardProps>, string][] = [
+      [{ verdict: 'healthy', checks: [checks[0]!] }, copy.safety.summary.clear],
+      [{ verdict: 'careful', checks: [checks[0]!] }, copy.safety.summary.incomplete],
+      [{ verdict: 'healthy', checks: [warn('pool_age')] }, 'One thing to know before you buy JTO.'],
+      [{ verdict: 'careful', checks: [warn('pool_age'), warn('liquidity')] }, 'Two things to know before you buy JTO.'],
+      [{ verdict: 'careful', checks: [] }, copy.safety.noChecks],
+    ]
+    for (const [over, text] of cases) expect((await card(over)).getByText(text)).toBeTruthy()
   })
 
-  it('never looks fine when nothing could be checked', async () => {
-    const screen = await render(<SafetyCard checks={[]} someUnavailable />)
-    expect(screen.getByText(copy.safety.noChecks)).toBeTruthy()
-    expect(screen.queryByText('✓', { includeHiddenElements: true })).toBeNull()
+  it('works with an older server and with checks it does not know', async () => {
+    const screen = await card({
+      checks: [
+        { id: 'honeypot', level: 'ok', text: 'You can sell it' },
+        { id: 'brand_new', level: 'risk', text: 'Something new' },
+      ],
+      someUnavailable: true,
+    })
+    expect(screen.getByText('You can sell it')).toBeTruthy()
+    expect(screen.getByLabelText('Red flag: Something new')).toBeTruthy()
+    expect(screen.getByText(new RegExp(`^${copy.safety.someUnavailable}`))).toBeTruthy()
   })
 })
 
@@ -209,7 +235,8 @@ describe('Banner', () => {
 
 it('components take every colour from the tokens', () => {
   const folder = `${process.cwd()}/src/components`
-  for (const file of readdirSync(folder).filter((name) => !name.includes('.test.'))) {
+  const files = readdirSync(folder, { recursive: true }).map(String)
+  for (const file of files.filter((name) => /\.tsx?$/.test(name) && !name.includes('.test.'))) {
     const source = readFileSync(`${folder}/${file}`, 'utf8')
     expect(source, file).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|['"](?:white|black|red)['"]/i)
   }

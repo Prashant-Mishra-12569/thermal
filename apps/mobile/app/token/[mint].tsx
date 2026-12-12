@@ -85,7 +85,12 @@ function Details({ data, label }: { data: TokenBundle; label: string }) {
       </View>
       <PriceChart points={chart} />
       {local.buyers === null ? null : <Local buyers={local.buyers} area={local.area} trend={local.trend} />}
-      <SafetyCard checks={safety.checks} someUnavailable={safety.someUnavailable} />
+      <SafetyCard
+        checks={safety.checks}
+        label={label}
+        someUnavailable={safety.someUnavailable}
+        verdict={safety.verdict}
+      />
       {pool?.url.startsWith('https://www.geckoterminal.com/') ? (
         <Pressable
           accessibilityHint={copy.token.poolHint}

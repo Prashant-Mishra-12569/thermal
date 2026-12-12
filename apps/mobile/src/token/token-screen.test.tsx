@@ -75,14 +75,14 @@ describe('token sheet', () => {
       '$0.8421',
       '+4.2% in 24 hours',
       '11 buyers near you · Heating up',
-      'Be careful',
       'You can sell it',
-      copy.safety.someUnavailable,
-      copy.safety.footer,
+      `${copy.safety.someUnavailable}. ${copy.safety.footer}`,
       'Last 24 hours: low $0.80, high $0.95',
     ]) {
       expect(screen.getByText(words), words).toBeTruthy()
     }
+    // Next to the name, and as the headline of the safety section.
+    expect(screen.getAllByText('Be careful')).toHaveLength(2)
     await fireEvent.press(screen.getByRole('link', { name: copy.token.pool }))
     expect(openUrl).toHaveBeenCalledWith(POOL)
   })

@@ -175,7 +175,14 @@ describe('GET /v1/token/:mint', () => {
       stale: false,
     });
     expect(res.body.safety.checks).toHaveLength(11);
-    expect(check(res.body, 'liquidity')).toEqual({ id: 'liquidity', level: 'ok', text: '$900k available to trade' });
+    expect(check(res.body, 'liquidity')).toEqual({
+      id: 'liquidity',
+      level: 'ok',
+      text: '$900k available to trade',
+      label: 'Money to trade with',
+      value: '$900k',
+      why: null,
+    });
     // Since the first pool, not the current main one.
     expect(check(res.body, 'pool_age').text).toBe('Started trading 3 years ago');
     expect(cg.calls.find((u) => u.pathname.endsWith('/ohlcv/hour'))!.searchParams.get('token')).toBe(BONK);
