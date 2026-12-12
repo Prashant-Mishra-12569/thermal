@@ -3,9 +3,12 @@ import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native'
+import { requestPinWidget } from 'react-native-android-widget'
 import type { MePatch } from '@/src/api'
 import { Banner, Button, ListCard, ListRow, Nudge, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
+import { turnOffAlerts, turnOnAlerts } from '@/src/glance/background'
+import { WIDGET_NAME } from '@/src/glance/widget'
 import { links } from '@/src/links'
 import { forgetTiles } from '@/src/map/forget-tiles'
 import { BackButton } from '@/src/nav/back-button'
@@ -21,7 +24,7 @@ import { typography } from '@/src/theme/typography'
 export default function Settings() {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { session, ghost, skr, area, areaRes, room, applyMe, signedOut, forgetEverything } = useApp()
+  const { session, ghost, skr, area, areaRes, room, alerts, setAlerts, applyMe, signedOut, forgetEverything } = useApp()
   useMe()
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -50,6 +53,25 @@ export default function Settings() {
     return me
   }
 
+  const toggleAlerts = (next: boolean) =>
+    run(async () => {
+      if (!next) {
+        await turnOffAlerts()
+        setAlerts('off')
+        return
+      }
+      const on = await turnOnAlerts(copy.alerts.hello)
+      setAlerts(on ? 'on' : 'off')
+      if (!on) setNotice(copy.alerts.denied)
+    })
+
+  const addWidget = () =>
+    run(async () => {
+      // Some home screens do not let an app ask.
+      if (!(await requestPinWidget({ widgetName: WIDGET_NAME }).catch(() => false)))
+        setNotice(copy.settings.widgetFailed)
+    })
+
   const toggleGhost = (next: boolean) =>
     run(async () => {
       if ((await save({ ghost: next })).ghost) setNotice(copy.ghost.toast)
@@ -70,6 +92,7 @@ export default function Settings() {
     run(async () => {
       await api.me.delete()
       await wallet.disconnect().catch(() => undefined)
+      await turnOffAlerts().catch(() => undefined)
       forgetEverything()
       queryClient.clear()
       // The map pictures kept on the phone show where someone has been looking.
@@ -78,6 +101,7 @@ export default function Settings() {
       router.replace('/location')
     })
 
+  const canAlert = area?.source === 'shared' || room !== null
   const short = session ? `${session.address.slice(0, 4)}…${session.address.slice(-4)}` : ''
   return (
     <Screen>
@@ -116,7 +140,22 @@ export default function Settings() {
             value={room?.name ?? copy.settings.noRoom}
           />
         ) : null}
+        <ListRow disabled={busy} onPress={() => void addWidget()} title={copy.settings.widget} />
       </ListCard>
+      <View style={[styles.card, styles.row]}>
+        <View style={styles.words}>
+          <Text style={styles.headline}>{copy.settings.alerts}</Text>
+          <Text style={styles.body}>{canAlert ? copy.settings.alertsBody : copy.settings.alertsNoArea}</Text>
+        </View>
+        <Switch
+          accessibilityLabel={copy.settings.alerts}
+          disabled={busy || (!canAlert && alerts !== 'on')}
+          onValueChange={(next) => void toggleAlerts(next)}
+          thumbColor={colors.surface}
+          trackColor={{ false: colors.ink3, true: colors.ink }}
+          value={alerts === 'on'}
+        />
+      </View>
       {session ? (
         <View style={[styles.card, styles.row]}>
           <View style={styles.words}>

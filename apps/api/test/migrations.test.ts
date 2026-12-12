@@ -17,7 +17,6 @@ const EXPECTED_TABLES = [
   'room_members',
   'rooms',
   'schema_migrations',
-  'spikes_sent',
   'trades',
   'users',
 ];
@@ -76,9 +75,6 @@ describe('migrations', () => {
       skr_holder: false,
       ghost: false,
       area_res: 7,
-      notif_spikes: true,
-      notif_rooms: true,
-      pushes_today: 0,
     });
 
     await expect(

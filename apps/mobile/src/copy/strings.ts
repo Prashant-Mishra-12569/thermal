@@ -114,6 +114,7 @@ export const copy = {
     nudge: {
       area: { title: 'Share my rough area', body: 'Only a rough area, never your exact spot.' },
       wallet: { title: 'Connect your wallet', body: 'So your buys count on the map too.' },
+      alerts: { title: 'Get heat alerts', body: 'When people around you buy the same token.' },
     },
     noArea: "Share your rough area to see what's hot nearby.",
     elsewhere: 'What Seeker owners are buying',
@@ -341,9 +342,28 @@ export const copy = {
     joined: (room: string) => ({ lead: "You're in ", name: room, rest: ". Here's what the room is buying." }),
   },
 
-  push: {
-    spikeTitle: 'Heat spike near you 🔥',
-    spikeBody: (people: number, symbol: string) => `${people} people bought ${symbol} in the last 30 min.`,
+  /** Shown by the phone itself, also when the app is closed. */
+  alerts: {
+    channel: 'Heat around you',
+    nearTitle: 'Heat spike near you 🔥',
+    regionTitle: 'Heat spike in your region 🔥',
+    roomTitle: (room: string) => `Hot in ${room} 🔥`,
+    body: (people: number, symbol: string) =>
+      `${people} people bought ${symbol} in the last hour. Tap to see its safety check.`,
+    hello: {
+      title: 'Alerts are on',
+      body: 'We tell you when 3 or more people around you buy the same token.',
+    },
+    denied: 'Your phone blocks notifications from Thermal. You can allow them in the phone settings.',
+  },
+
+  widget: {
+    name: 'Hot near you',
+    owners: 'Seeker owners buy',
+    everywhere: 'Everywhere',
+    sample: 'Sample',
+    empty: 'Opens with the next update.',
+    source: 'Data: CoinGecko',
   },
 
   settings: {
@@ -359,6 +379,11 @@ export const copy = {
     privacy: 'Privacy policy',
     about: 'Market data provided by CoinGecko',
     changeCity: 'Change city',
+    alerts: 'Heat alerts',
+    alertsBody: 'When 3 or more people around you buy the same token. At most 3 a day, never at night.',
+    alertsNoArea: 'Share your rough area or join a room first.',
+    widget: 'Add the home screen widget',
+    widgetFailed: 'Long-press your home screen, choose Widgets, then Thermal.',
     skr: 'SKR holder',
     room: 'Room',
     noRoom: 'Join or start',

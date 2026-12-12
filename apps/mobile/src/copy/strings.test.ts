@@ -22,6 +22,7 @@ describe('copy', () => {
     )
     expect(copy.buy.success('1,234', 'JUP')).toBe('Done. You received 1,234 JUP.')
     expect(copy.buy.lowSol('0.004')).toBe('You need about 0.004 SOL more for this buy.')
+    expect(copy.alerts.body(6, 'BONK')).toBe('6 people bought BONK in the last hour. Tap to see its safety check.')
     const { lead, name, rest } = copy.rooms.joined('IBW Hall B')
     expect(lead + name + rest).toBe("You're in IBW Hall B. Here's what the room is buying.")
   })

@@ -201,8 +201,4 @@ export interface MePatch {
   ghost?: boolean
   /** 7 is a neighbourhood, 6 is a city. */
   areaRes?: 6 | 7
-  /** Expo push token. Null turns push off. */
-  pushToken?: string | null
-  notifSpikes?: boolean
-  notifRooms?: boolean
 }

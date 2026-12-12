@@ -12,15 +12,6 @@ import type { RoomService } from '../services/rooms.js';
 const patchBody = z.strictObject({
   ghost: z.boolean().optional(),
   areaRes: z.union([z.literal(6), z.literal(7)]).optional(),
-  /** Expo push token; null turns push off. */
-  pushToken: z
-    .string()
-    .max(200)
-    .regex(/^Expo(nent)?PushToken\[[\w-]+\]$/, 'must be an Expo push token')
-    .nullable()
-    .optional(),
-  notifSpikes: z.boolean().optional(),
-  notifRooms: z.boolean().optional(),
 });
 
 async function toMe(user: UserRow | undefined, rooms: Pick<RoomService, 'current'>) {

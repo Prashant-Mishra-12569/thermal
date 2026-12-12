@@ -29,7 +29,13 @@
         {
           "action": "VIEW",
           "autoVerify": true,
-          "data": [{ "scheme": "https", "host": "getthermal.pages.dev", "pathPrefix": "/r/" }],
+          "data": [
+            {
+              "scheme": "https",
+              "host": "getthermal.pages.dev",
+              "pathPrefix": "/r/"
+            }
+          ],
           "category": ["BROWSABLE", "DEFAULT"]
         }
       ],
@@ -83,7 +89,47 @@
         }
       ],
       "./plugins/with-release-signing",
-      ["./plugins/with-nfc-rooms", { "host": "getthermal.pages.dev", "pathPrefix": "/r/" }]
+      [
+        "./plugins/with-nfc-rooms",
+        {
+          "host": "getthermal.pages.dev",
+          "pathPrefix": "/r/"
+        }
+      ],
+      "expo-background-task",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#FF6A3D"
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/geist/500Medium/Geist_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/geist/600SemiBold/Geist_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/instrument-serif/400Regular/InstrumentSerif_400Regular.ttf"
+          ],
+          "widgets": [
+            {
+              "name": "HotNearYou",
+              "label": "Hot near you",
+              "description": "What people around you are buying",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "maxResizeWidth": "420dp",
+              "maxResizeHeight": "260dp",
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/images/widget-preview.png",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "reactCompiler": true,

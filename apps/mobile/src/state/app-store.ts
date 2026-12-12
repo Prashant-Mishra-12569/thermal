@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { HeatScope, HeatWindow, Me, Room, Tier } from '@/src/api/schemas'
+import type { Told } from '@/src/glance/spike'
 import { useSaved } from '@/src/saved/store'
 
 /** Where the map looks. `shared` is the user's own rough area, `city` is only for looking around. */
@@ -42,6 +43,10 @@ interface AppState {
   scope: HeatScope
   window: HeatWindow
   unsureBuy: UnsureBuy | null
+  /** Whether the phone looks for heat in the background. 'unset' until the user was asked. */
+  alerts: 'unset' | 'on' | 'off'
+  /** Alerts of the last day, so nobody hears the same thing twice. */
+  told: Told[]
   finishOnboarding(): void
   setArea(area: Area): void
   signedIn(session: Session): void
@@ -53,6 +58,8 @@ interface AppState {
   setScope(scope: HeatScope): void
   setWindow(window: HeatWindow): void
   setUnsureBuy(buy: UnsureBuy | null): void
+  setAlerts(alerts: 'on' | 'off'): void
+  setTold(told: Told[]): void
   forgetEverything(): void
 }
 
@@ -70,6 +77,8 @@ export const useApp = create<AppState>()(
       scope: 'near',
       window: '24h',
       unsureBuy: null,
+      alerts: 'unset',
+      told: [],
       finishOnboarding: () => set({ onboarded: true }),
       setArea: (area) => set({ area }),
       signedIn: (session) => {
@@ -99,9 +108,11 @@ export const useApp = create<AppState>()(
       setScope: (scope) => set({ scope }),
       setWindow: (window) => set({ window }),
       setUnsureBuy: (unsureBuy) => set({ unsureBuy }),
+      setAlerts: (alerts) => set({ alerts }),
+      setTold: (told) => set({ told }),
       forgetEverything: () => {
         get().signedOut()
-        set({ area: null, unsureBuy: null })
+        set({ area: null, unsureBuy: null, alerts: 'unset', told: [] })
       },
     }),
     { name: 'thermal.app', version: 1, storage: createJSONStorage(() => AsyncStorage) },

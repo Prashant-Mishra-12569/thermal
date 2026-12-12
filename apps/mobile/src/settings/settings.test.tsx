@@ -13,6 +13,10 @@ import { clearAmbientCache } from '@/src/test/map'
 vi.mock('@maplibre/maplibre-react-native', async () => (await import('@/src/test/map')).mapMock)
 vi.mock('expo-image', () => ({ Image: () => null }))
 vi.mock('expo-haptics', () => ({}))
+vi.mock('react-native-android-widget', () => ({ requestPinWidget: fakeGlance.pin }))
+const fakeGlance = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), pin: vi.fn() }))
+vi.mock('@/src/glance/background', () => ({ turnOnAlerts: fakeGlance.on, turnOffAlerts: fakeGlance.off }))
+vi.mock('@/src/glance/widget', () => ({ WIDGET_NAME: 'W' }))
 vi.mock('expo-constants', () => ({ default: {} }))
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), dismissAll: vi.fn() }))
 vi.mock('expo-router', () => ({ useRouter: () => nav }))
@@ -54,6 +58,7 @@ beforeEach(() => {
   fake.delete.mockResolvedValue(undefined)
   fake.clear.mockResolvedValue(undefined)
   fake.disconnect.mockResolvedValue(undefined)
+  fakeGlance.off.mockResolvedValue(undefined)
 })
 afterEach(async () => {
   await cleanup()
@@ -124,5 +129,29 @@ it('delete my data also forgets the area and the map pictures', async () => {
   expect(useApp.getState()).toMatchObject({ session: null, area: null, unsureBuy: null })
   expect(client.getQueryCache().findAll({ queryKey: ['heat'] })).toEqual([])
   expect(clearAmbientCache).toHaveBeenCalledOnce()
+  // Nothing keeps looking around for someone who left.
+  expect(fakeGlance.off).toHaveBeenCalledOnce()
   expect(nav.replace).toHaveBeenCalledWith('/location')
+})
+
+it('turns alerts on only when the phone allows them, and off again', async () => {
+  useApp.setState({ alerts: 'unset', area: { source: 'shared', cell: 'CELL' } })
+  fakeGlance.on.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  const screen = await open()
+  const toggle = () => screen.getByLabelText(copy.settings.alerts)
+  await fireEvent(toggle(), 'valueChange', true)
+  expect(screen.getByText(copy.alerts.denied)).toBeTruthy()
+  expect(useApp.getState().alerts).toBe('off')
+  await fireEvent(toggle(), 'valueChange', true)
+  expect(useApp.getState().alerts).toBe('on')
+  await fireEvent(toggle(), 'valueChange', false)
+  expect(fakeGlance.off).toHaveBeenCalled()
+  expect(useApp.getState().alerts).toBe('off')
+})
+
+it('explains how to add the widget when the home screen does not let an app ask', async () => {
+  fakeGlance.pin.mockResolvedValue(false)
+  const screen = await open()
+  await fireEvent.press(screen.getByRole('button', { name: copy.settings.widget }))
+  expect(screen.getByText(copy.settings.widgetFailed)).toBeTruthy()
 })

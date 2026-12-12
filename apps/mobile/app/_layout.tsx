@@ -3,13 +3,15 @@ import { GeistMono_500Medium } from '@expo-google-fonts/geist-mono'
 import { InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useFonts } from 'expo-font'
-import { router, Stack, type ErrorBoundaryProps } from 'expo-router'
+import { router, Stack, type ErrorBoundaryProps, type Href } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
+import * as Notifications from 'expo-notifications'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 import { StyleSheet } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { CrashScreen } from '@/src/components'
+import { refreshWidget } from '@/src/glance/background'
 import { watchConnection } from '@/src/offline/watch-connection'
 import { useSaved } from '@/src/saved/store'
 import { useAppReady } from '@/src/state/use-app-ready'
@@ -36,6 +38,17 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync()
+  }, [ready])
+
+  const tapped = Notifications.useLastNotificationResponse()
+  const url = tapped?.notification.request.content.data?.url
+  useEffect(() => {
+    // Only our own token pages, whatever the alert says.
+    if (ready && typeof url === 'string' && /^\/token\/[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(url)) router.push(url as Href)
+  }, [ready, url, tapped])
+
+  useEffect(() => {
+    if (ready) void refreshWidget().catch(() => undefined)
   }, [ready])
 
   if (!ready) return null

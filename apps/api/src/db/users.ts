@@ -60,17 +60,11 @@ export async function getUser(db: Db, wallet: string): Promise<UserRow | undefin
 export interface UserPatch {
   ghost?: boolean | undefined;
   areaRes?: 6 | 7 | undefined;
-  pushToken?: string | null | undefined;
-  notifSpikes?: boolean | undefined;
-  notifRooms?: boolean | undefined;
 }
 
 const PATCH_COLUMNS: Record<keyof UserPatch, string> = {
   ghost: 'ghost',
   areaRes: 'area_res',
-  pushToken: 'push_token',
-  notifSpikes: 'notif_spikes',
-  notifRooms: 'notif_rooms',
 };
 
 /** Apply settings. Turning ghost on also removes the user's presence at once. */

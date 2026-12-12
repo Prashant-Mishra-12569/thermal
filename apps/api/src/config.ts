@@ -23,7 +23,6 @@ const schema = z.object({
   JUPITER_API_KEY: optionalString,
   HELIUS_RPC_URL: optionalString,
   JWT_SECRET: optionalString,
-  EXPO_ACCESS_TOKEN: optionalString,
 });
 
 export type Config = z.infer<typeof schema>;
@@ -34,7 +33,6 @@ const SECRET_KEYS = [
   'JUPITER_API_KEY',
   'HELIUS_RPC_URL',
   'JWT_SECRET',
-  'EXPO_ACCESS_TOKEN',
 ] as const;
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {

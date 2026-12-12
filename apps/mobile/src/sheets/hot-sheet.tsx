@@ -54,7 +54,7 @@ export function HotSheet(props: HotSheetProps) {
   const { heat, loading, error, failedAt, onRetry, trending, elsewhere, offline, selected, onBack, onNext, sheetTop } =
     props
   const router = useRouter()
-  const { scope, setScope, window, area, session, room } = useApp()
+  const { scope, setScope, window, area, session, room, alerts } = useApp()
   const sheet = useRef<BottomSheet>(null)
   const screenReader = useScreenReader()
   const now = useNow(30_000)
@@ -174,6 +174,8 @@ export function HotSheet(props: HotSheetProps) {
                 <Nudge {...copy.heat.nudge.area} onPress={() => router.push('/location')} />
               ) : !session ? (
                 <Nudge {...copy.heat.nudge.wallet} onPress={() => router.push('/connect')} />
+              ) : alerts === 'unset' ? (
+                <Nudge {...copy.heat.nudge.alerts} onPress={() => router.push('/settings')} />
               ) : quiet ? (
                 <Button label={copy.heat.empty.invite} onPress={invite} variant="secondary" />
               ) : null}

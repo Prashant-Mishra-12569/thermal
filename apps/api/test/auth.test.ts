@@ -503,20 +503,12 @@ describe('/v1/me', () => {
     const wallet = createWallet();
     const { send, signIn } = makeApp();
     const { token } = (await signIn(wallet)).body;
-    const pushToken = 'ExponentPushToken[abc-123_X]';
-    const body = { areaRes: 6, pushToken, notifSpikes: false, notifRooms: false };
-    const res = await send('PATCH', '/v1/me', body, token);
+    const res = await send('PATCH', '/v1/me', { areaRes: 6 }, token);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       me: { wallet: wallet.address, tier: 'explorer', flairs: { skr: false }, ghost: false, areaRes: 6, rooms: [] },
     });
-    expect(await userRow(wallet.address)).toMatchObject({
-      push_token: pushToken,
-      notif_spikes: false,
-      notif_rooms: false,
-    });
-    await send('PATCH', '/v1/me', { pushToken: null }, token);
-    expect(await userRow(wallet.address)).toMatchObject({ push_token: null, notif_spikes: false });
+    expect(await userRow(wallet.address)).toMatchObject({ area_res: 6 });
     expect((await send('PATCH', '/v1/me', {}, token)).body.me.areaRes).toBe(6);
   });
 
