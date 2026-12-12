@@ -20,3 +20,5 @@ p { margin: 0 0 14px; }
 .points b { display: block; color: var(--ink); font-weight: 600; }
 .button { display: inline-block; padding: 14px 22px; border-radius: 16px; background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; }
 footer { padding-top: 40px; padding-bottom: 48px; font-size: 14px; color: var(--ink2); }
+[hidden] { display: none !important; }
+.code { font-size: 40px; font-weight: 600; letter-spacing: 0.12em; line-height: 1.2; margin: 28px 0 20px; }
