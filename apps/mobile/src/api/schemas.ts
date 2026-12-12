@@ -62,11 +62,78 @@ export const trendingSchema = z.object({
   updatedAt: z.number(),
 })
 
+/** A level this build doesn't know is shown as plain information, never as good. */
+const levelSchema = z.enum(['ok', 'warn', 'risk', 'info']).catch('info')
+
+export const tokenBundleSchema = z.object({
+  token: z.object({ ...tokenFields, decimals: z.number().nullable() }),
+  /** Last 24 hours, oldest first. `t` is unix seconds, `p` is USD. */
+  chart: z.array(z.object({ t: z.number(), p: z.number() })).nullable(),
+  local: z.object({
+    buyers: z.number().nullable(),
+    trend: z.string().nullable(),
+    area: z.enum(['near', 'region', 'all']),
+  }),
+  // Strict on purpose: a verdict we don't know must never pass as a good one.
+  safety: z.object({
+    verdict: z.enum(['healthy', 'careful', 'red']),
+    checks: z.array(z.object({ id: z.string(), level: levelSchema, text: z.string().min(1) })),
+    someUnavailable: z.boolean(),
+  }),
+  pool: z.object({ address: z.string(), dex: z.string().nullable(), url: z.string() }).nullable(),
+  updatedAt: z.number(),
+  /** Some part is an older copy. */
+  stale: z.boolean(),
+})
+
+/** Whole tokens as exact text, like "1.5". */
+const decimalSchema = z.string().regex(/^\d+(\.\d+)?$/)
+const balanceSchema = z.object({ amount: decimalSchema.nullable(), usd: z.number().nullable() })
+export const balancesSchema = z.object({ sol: balanceSchema, usdc: balanceSchema, skr: balanceSchema })
+
+const problemSchema = z.object({ code: z.string(), message: z.string().min(1) })
+
+export const orderSchema = z.object({
+  requestId: z.string().min(1),
+  /** Base64, for the wallet to sign unchanged. Null when there is a problem. */
+  transaction: z.string().min(1).nullable(),
+  in: z.object({ mint: z.string(), symbol: z.string(), amount: decimalSchema, usd: z.number().nullable() }),
+  out: z.object({ mint: z.string(), amount: decimalSchema }),
+  /** Percentage points. Below zero is worse than the market price. */
+  priceImpactPct: z.number().nullable(),
+  feeUsd: z.number().nullable(),
+  /** Unix seconds. */
+  expiresAt: z.number().nullable(),
+  problem: problemSchema.nullable(),
+})
+
+export const executeSchema = z.object({
+  status: z.enum(['success', 'failed', 'unknown']),
+  signature: z
+    .string()
+    .regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/)
+    .nullable(),
+  outAmount: decimalSchema.nullable(),
+  problem: problemSchema.nullable(),
+})
+
 export type Tier = z.infer<typeof tierSchema>
 export type Heat = z.infer<typeof heatSchema>
 export type HeatCell = Heat['cells'][number]
 export type HotToken = Heat['hot'][number]
 export type Trending = z.infer<typeof trendingSchema>
+export type TokenBundle = z.infer<typeof tokenBundleSchema>
+export type SafetyCheck = TokenBundle['safety']['checks'][number]
+export type Balances = z.infer<typeof balancesSchema>
+export type Order = z.infer<typeof orderSchema>
+export type ExecuteResult = z.infer<typeof executeSchema>
+export type PayToken = 'SOL' | 'USDC' | 'SKR'
+/** What the user picked. */
+export interface OrderRequest {
+  payWith: PayToken
+  outputMint: string
+  usd: number
+}
 export type HeatScope = 'near' | 'all'
 export type HeatWindow = '1h' | '24h' | '7d'
 export interface HeatQuery {

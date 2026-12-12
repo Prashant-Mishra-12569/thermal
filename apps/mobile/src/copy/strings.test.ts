@@ -8,7 +8,9 @@ describe('copy', () => {
     expect(copy.safety.verdict).toEqual(COPY.verdict)
     expect(copy.safety.footer).toBe(COPY.safety.footer)
     expect(copy.buy.hold('$10')).toBe(COPY.buy.hold('$10'))
-    expect(copy.buy.anyway).toBe(COPY.buy.redWarning)
+    expect(copy.buy.holdAnyway(copy.buy.redFlags)).toBe(COPY.buy.redWarning)
+    expect(copy.buy.anyway('$10')).toContain(COPY.buy.anyway)
+    expect(copy.safety.someUnavailable).toBe(COPY.safety.someUnavailable)
   })
 
   it('fills in the examples from the plan', () => {
@@ -18,7 +20,7 @@ describe('copy', () => {
     expect(copy.states.marketSlow('2 min ago')).toBe(
       'Market data is a bit slow. Showing the last update from 2 min ago.',
     )
-    expect(copy.buy.success('1,234', 'JUP')).toBe('Done. You now hold 1,234 JUP.')
+    expect(copy.buy.success('1,234', 'JUP')).toBe('Done. You received 1,234 JUP.')
     expect(copy.buy.lowSol('0.004')).toBe('You need about 0.004 SOL more for this buy.')
     const { lead, name, rest } = copy.rooms.joined('IBW Hall B')
     expect(lead + name + rest).toBe("You're in IBW Hall B. Here's what the room is buying.")

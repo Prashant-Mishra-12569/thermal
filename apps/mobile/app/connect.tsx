@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
 import { Linking, StyleSheet, Text } from 'react-native'
 import { Banner, Button, Mark, Screen } from '@/src/components'
@@ -7,6 +7,7 @@ import { copy } from '@/src/copy/strings'
 import { links } from '@/src/links'
 import { api, tokens, wallet } from '@/src/services'
 import { useApp } from '@/src/state/app-store'
+import { readMint } from '@/src/token/mint'
 import { colors, spacing } from '@/src/theme/tokens'
 import { typography } from '@/src/theme/typography'
 import { signIn, waitForForeground, type SignInStep } from '@/src/wallet'
@@ -20,6 +21,8 @@ const STEP_LABEL: Record<SignInStep, string> = {
 export default function Connect() {
   const router = useRouter()
   const queryClient = useQueryClient()
+  // Set when the user was about to buy this token.
+  const buying = readMint(useLocalSearchParams<{ buy?: string }>().buy)
   const running = useRef(false)
   const [step, setStep] = useState<SignInStep | null>(null)
   const [notice, setNotice] = useState<{ message: string; noWallet: boolean } | null>(null)
@@ -43,7 +46,8 @@ export default function Connect() {
       () => undefined,
     )
     void queryClient.invalidateQueries()
-    router.replace('/welcome')
+    if (buying) router.dismissTo({ pathname: '/buy/[mint]', params: { mint: buying } })
+    else router.replace('/welcome')
   }
 
   return (
@@ -58,8 +62,8 @@ export default function Connect() {
           />
           <Button
             disabled={step !== null}
-            label={copy.connect.later}
-            onPress={() => router.dismissTo('/map')}
+            label={buying ? copy.connect.notNow : copy.connect.later}
+            onPress={() => (buying && router.canGoBack() ? router.back() : router.dismissTo('/map'))}
             variant="text"
           />
           <Text accessibilityRole="link" onPress={() => void Linking.openURL(links.privacy)} style={styles.legal}>

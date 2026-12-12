@@ -28,7 +28,7 @@ export function HotSheet({ heat, loading, error, failedAt, onRetry, trending }: 
   const { scope, window, setScope, setWindow, area, session } = useApp()
   const hot = heat?.hot ?? []
   const quiet = heat !== undefined && hot.length === 0
-  const rows: TokenRowProps[] = quiet
+  const rows: Omit<TokenRowProps, 'onPress'>[] = quiet
     ? uniqueByMint(trending?.pools ?? [])
     : hot.map((t) => ({ ...t, detail: [copy.heat.buyers(t.buyers), t.trend].filter(Boolean).join(' · ') }))
 
@@ -115,8 +115,10 @@ export function HotSheet({ heat, loading, error, failedAt, onRetry, trending }: 
         }
         contentContainerStyle={styles.content}
         data={rows}
-        keyExtractor={(row: TokenRowProps) => row.mint}
-        renderItem={({ item }: { item: TokenRowProps }) => <TokenRow {...item} />}
+        keyExtractor={(row: (typeof rows)[number]) => row.mint}
+        renderItem={({ item }: { item: (typeof rows)[number] }) => (
+          <TokenRow {...item} onPress={() => router.push({ pathname: '/token/[mint]', params: { mint: item.mint } })} />
+        )}
       />
     </BottomSheet>
   )

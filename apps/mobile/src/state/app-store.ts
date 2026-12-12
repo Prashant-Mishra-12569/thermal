@@ -15,6 +15,18 @@ export interface Session {
   tier: Tier
 }
 
+/** A buy that was sent but never confirmed. Kept on the phone, so closing the app can't hide it. */
+export interface UnsureBuy {
+  address: string
+  mint: string
+  symbol: string | null
+  usd: number
+  /** Null when the transaction has no known id yet. */
+  signature: string | null
+  /** Epoch ms when it was sent. */
+  at: number
+}
+
 interface AppState {
   onboarded: boolean
   area: Area | null
@@ -22,6 +34,7 @@ interface AppState {
   ghost: boolean
   scope: HeatScope
   window: HeatWindow
+  unsureBuy: UnsureBuy | null
   finishOnboarding(): void
   setArea(area: Area): void
   signedIn(session: Session): void
@@ -29,6 +42,7 @@ interface AppState {
   setGhost(ghost: boolean): void
   setScope(scope: HeatScope): void
   setWindow(window: HeatWindow): void
+  setUnsureBuy(buy: UnsureBuy | null): void
   forgetEverything(): void
 }
 
@@ -41,6 +55,7 @@ export const useApp = create<AppState>()(
       ghost: false,
       scope: 'near',
       window: '24h',
+      unsureBuy: null,
       finishOnboarding: () => set({ onboarded: true }),
       setArea: (area) => set({ area }),
       signedIn: (session) => set({ session }),
@@ -48,7 +63,8 @@ export const useApp = create<AppState>()(
       setGhost: (ghost) => set({ ghost }),
       setScope: (scope) => set({ scope }),
       setWindow: (window) => set({ window }),
-      forgetEverything: () => set({ session: null, ghost: false, area: null }),
+      setUnsureBuy: (unsureBuy) => set({ unsureBuy }),
+      forgetEverything: () => set({ session: null, ghost: false, area: null, unsureBuy: null }),
     }),
     { name: 'thermal.app', version: 1, storage: createJSONStorage(() => AsyncStorage) },
   ),

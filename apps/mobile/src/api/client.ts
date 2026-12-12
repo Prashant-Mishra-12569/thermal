@@ -1,20 +1,30 @@
 import type { z } from 'zod'
 import { ApiError } from './errors'
 import {
+  balancesSchema,
+  executeSchema,
   heatSchema,
   meSchema,
   nonceResponseSchema,
   okResponseSchema,
+  orderSchema,
   patchMeResponseSchema,
+  tokenBundleSchema,
   trendingSchema,
   verifyResponseSchema,
+  type Balances,
+  type ExecuteResult,
   type Heat,
   type HeatQuery,
+  type HeatWindow,
   type Me,
   type MePatch,
+  type Order,
+  type OrderRequest,
   type SignInInput,
   type SignInOutput,
   type SignInSession,
+  type TokenBundle,
   type Trending,
 } from './schemas'
 import type { TokenStore } from './token-store'
@@ -34,6 +44,14 @@ export interface ApiClient {
   checkIn(cell: string): Promise<void>
   heat(query: HeatQuery): Promise<Heat>
   trending(): Promise<Trending>
+  token(mint: string, options: { cell?: string; window: HeatWindow }): Promise<TokenBundle>
+  balances(): Promise<Balances>
+  swap: {
+    /** A price and a transaction to sign. Spends nothing. */
+    order(request: OrderRequest): Promise<Order>
+    /** Sends a signed buy. Real money: call it once per order. */
+    execute(body: { requestId: string; signedTransaction: string }): Promise<ExecuteResult>
+  }
 }
 
 export interface ApiClientOptions {
@@ -56,6 +74,11 @@ interface RequestOptions<T extends z.ZodType> {
 
 // The server reads the chain and trade history here, and the nonce only works once, so don't give up early.
 const VERIFY_TIMEOUT_MS = 25_000
+// Both wait for several other services.
+const TOKEN_TIMEOUT_MS = 20_000
+const ORDER_TIMEOUT_MS = 20_000
+// The server answers within 30 seconds, even if the buy is not settled by then.
+const EXECUTE_TIMEOUT_MS = 45_000
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const { tokens, onSessionExpired } = options
@@ -135,6 +158,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return request('GET', `/heat?${query.join('&')}`, { schema: heatSchema, auth: 'optional' })
     },
     trending: () => request('GET', '/trending', { schema: trendingSchema, auth: 'optional' }),
+    token(mint, { cell, window }) {
+      const query = [`window=${window}`]
+      if (cell) query.push(`cell=${cell}`)
+      return request('GET', `/token/${encodeURIComponent(mint)}?${query.join('&')}`, {
+        schema: tokenBundleSchema,
+        auth: 'optional',
+        timeoutMs: TOKEN_TIMEOUT_MS,
+      })
+    },
+    balances: () => request('GET', '/wallet/balances', { schema: balancesSchema, auth: true }),
+    swap: {
+      order: (body) =>
+        request('POST', '/swap/order', { schema: orderSchema, body, auth: true, timeoutMs: ORDER_TIMEOUT_MS }),
+      execute: (body) =>
+        request('POST', '/swap/execute', { schema: executeSchema, body, auth: true, timeoutMs: EXECUTE_TIMEOUT_MS }),
+    },
   }
 }
 

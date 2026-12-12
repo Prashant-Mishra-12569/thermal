@@ -18,6 +18,19 @@ export type ApiErrorCode =
   | 'UPSTREAM_ERROR'
   | 'SERVICE_UNAVAILABLE'
   | 'INTERNAL'
+  | 'TOKEN_NOT_FOUND'
+  | 'INVALID_TOKEN'
+  | 'AMOUNT_TOO_SMALL'
+  | 'AMOUNT_TOO_LARGE'
+  | 'SAME_TOKEN'
+  | 'NO_ROUTE'
+  | 'BUSY'
+  | 'PRICE_UNAVAILABLE'
+  | 'SWAP_UNAVAILABLE'
+  | 'ORDER_NOT_FOUND'
+  | 'ORDER_EXPIRED'
+  | 'BAD_TRANSACTION'
+  | 'TRANSACTION_CHANGED'
   | 'NETWORK'
   | 'TIMEOUT'
   | 'BAD_RESPONSE'
@@ -32,6 +45,19 @@ const MESSAGES = new Map<string, string>([
   ['NOT_FOUND', copy.errors.notFound],
   ['GHOST_MODE', copy.errors.ghostMode],
   ['NOT_AVAILABLE', copy.errors.notAvailable],
+  ['TOKEN_NOT_FOUND', copy.errors.tokenNotFound],
+  ['INVALID_TOKEN', copy.errors.invalidToken],
+  ['AMOUNT_TOO_SMALL', copy.buy.amount.tooSmall],
+  ['AMOUNT_TOO_LARGE', copy.buy.amount.tooLarge],
+  ['SAME_TOKEN', copy.errors.sameToken],
+  ['NO_ROUTE', copy.errors.noRoute],
+  ['BUSY', copy.errors.busy],
+  ['PRICE_UNAVAILABLE', copy.errors.priceUnavailable],
+  ['SWAP_UNAVAILABLE', copy.errors.swapUnavailable],
+  ['ORDER_NOT_FOUND', copy.errors.orderGone],
+  ['ORDER_EXPIRED', copy.buy.expired],
+  ['BAD_TRANSACTION', copy.buy.walletProblem],
+  ['TRANSACTION_CHANGED', copy.errors.transactionChanged],
   ['NETWORK', copy.errors.unreachable],
   ['TIMEOUT', copy.errors.timeout],
 ])

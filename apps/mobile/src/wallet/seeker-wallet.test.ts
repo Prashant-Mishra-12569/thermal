@@ -18,6 +18,7 @@ function setup() {
     restore: vi.fn<SeekerClient['restore']>(async () => null),
     signIn: vi.fn<SeekerClient['signIn']>(),
     signMessages: vi.fn<SeekerClient['signMessages']>(async (_addresses, [message]) => [message!]),
+    signTransactions: vi.fn<SeekerClient['signTransactions']>(async ([transaction]) => [transaction!]),
     walletAvailability: vi.fn<SeekerClient['walletAvailability']>(async () => 'other'),
   }
   return { client, wallet: createSeekerWallet(client, { identity }) }
@@ -52,6 +53,68 @@ describe('createSeekerWallet', () => {
     const message = new Uint8Array([1, 2])
     expect(await wallet.signMessage('ADDR', message)).toBe(message)
     expect(client.signMessages).toHaveBeenCalledWith(['ADDR'], [message])
+  })
+
+  describe('signing a transaction', () => {
+    const transaction = new Uint8Array([7])
+    const refusal = new SeekerConnectError('authorization-declined', '')
+
+    it('uses the saved connection', async () => {
+      const { client, wallet } = setup()
+      client.restore.mockResolvedValue(authorization())
+      expect(await wallet.signTransaction('ADDR', transaction)).toBe(transaction)
+      expect(client.signTransactions).toHaveBeenCalledExactlyOnceWith([transaction])
+      expect(client.disconnect).not.toHaveBeenCalled()
+    })
+
+    it('reports a refused connection once, then asks to connect from then on', async () => {
+      const { client, wallet } = setup()
+      client.restore.mockResolvedValue(authorization())
+      client.signTransactions.mockRejectedValueOnce(refusal)
+      await expect(wallet.signTransaction('ADDR', transaction)).rejects.toMatchObject({ code: 'not-authorized' })
+      expect(client.signTransactions).toHaveBeenCalledOnce()
+      expect(client.disconnect).toHaveBeenCalledOnce()
+
+      // The wallet gave us a new connection, but it would refuse that one too.
+      await wallet.signTransaction('ADDR', transaction)
+      expect(client.disconnect).toHaveBeenCalledTimes(2)
+      expect(client.disconnect.mock.invocationCallOrder[1]).toBeLessThan(
+        client.signTransactions.mock.invocationCallOrder[1]!,
+      )
+    })
+
+    it('treats a no to a fresh connection as the user changing their mind', async () => {
+      const { client, wallet } = setup()
+      client.signTransactions.mockRejectedValueOnce(refusal)
+      await expect(wallet.signTransaction('ADDR', transaction)).rejects.toMatchObject({ code: 'cancelled' })
+    })
+
+    it('never signs with a saved connection for another account', async () => {
+      const { client, wallet } = setup()
+      client.restore.mockResolvedValueOnce(authorization()).mockResolvedValue(null)
+      await wallet.signTransaction('SOMEONE', transaction)
+      expect(client.disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+        client.signTransactions.mock.invocationCallOrder[0]!,
+      )
+    })
+
+    it.each([
+      ['the wallet signed', undefined],
+      ['the wallet could not sign', new SeekerConnectError('request-declined', '')],
+    ])('says so when the user picked another account and %s', async (_case, error) => {
+      const { client, wallet } = setup()
+      // Nothing saved at first, then the account the user picked.
+      client.restore.mockResolvedValueOnce(null).mockResolvedValue(authorization())
+      if (error) client.signTransactions.mockRejectedValueOnce(error)
+      await expect(wallet.signTransaction('SOMEONE', transaction)).rejects.toMatchObject({ code: 'wrong-account' })
+      expect(client.disconnect).toHaveBeenCalledOnce()
+    })
+
+    it('fails when the wallet returns nothing', async () => {
+      const { client, wallet } = setup()
+      client.signTransactions.mockResolvedValueOnce([])
+      await expect(wallet.signTransaction('ADDR', transaction)).rejects.toMatchObject({ code: 'failed' })
+    })
   })
 })
 

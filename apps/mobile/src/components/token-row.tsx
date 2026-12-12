@@ -1,8 +1,9 @@
-import { Image } from 'expo-image'
-import { StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { formatPct, formatPrice } from '@thermal/shared/format'
-import { colors, radius, spacing } from '@/src/theme/tokens'
+import { colors, spacing } from '@/src/theme/tokens'
 import { numeric, typography } from '@/src/theme/typography'
+import { tokenLabel } from '@/src/token/mint'
+import { TokenIcon } from './token-icon'
 
 export interface TokenRowProps {
   mint: string
@@ -12,21 +13,22 @@ export interface TokenRowProps {
   price: number | null
   change24h: number | null
   detail?: string
+  onPress: () => void
 }
 
 /** A value we don't have is left out, never filled in. */
-export function TokenRow({ mint, symbol, name, image, price, change24h, detail }: TokenRowProps) {
-  const title = symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`
+export function TokenRow({ mint, symbol, name, image, price, change24h, detail, onPress }: TokenRowProps) {
+  const title = tokenLabel(mint, symbol)
   const change = change24h === null ? null : formatPct(change24h, { signed: true })
   const spoken = [title, name, detail, price === null ? null : formatPrice(price), change && `${change} in 24 hours`]
   return (
-    <View accessibilityLabel={spoken.filter(Boolean).join(', ')} accessible style={styles.row}>
-      <View style={styles.icon}>
-        <Text allowFontScaling={false} style={styles.letter}>
-          {title.slice(0, 1)}
-        </Text>
-        {image ? <Image recyclingKey={mint} source={image} style={StyleSheet.absoluteFill} transition={150} /> : null}
-      </View>
+    <Pressable
+      accessibilityLabel={spoken.filter(Boolean).join(', ')}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      <TokenIcon image={image} label={title} mint={mint} />
       <View style={styles.words}>
         <Text numberOfLines={1} style={styles.symbol}>
           {title}
@@ -39,24 +41,13 @@ export function TokenRow({ mint, symbol, name, image, price, change24h, detail }
         {price === null ? null : <Text style={styles.price}>{formatPrice(price)}</Text>}
         {change ? <Text style={styles.detail}>{change}</Text> : null}
       </View>
-    </View>
+    </Pressable>
   )
 }
 
-const ICON = 40
-
 const styles = StyleSheet.create({
   row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingVertical: spacing.sm },
-  icon: {
-    alignItems: 'center',
-    backgroundColor: colors.hairline,
-    borderRadius: radius.chip,
-    height: ICON,
-    justifyContent: 'center',
-    overflow: 'hidden',
-    width: ICON,
-  },
-  letter: { ...typography.headline, color: colors.ink2 },
+  pressed: { opacity: 0.6 },
   words: { flex: 1 },
   symbol: { ...typography.headline, color: colors.ink },
   detail: { ...typography.caption, color: colors.ink2 },

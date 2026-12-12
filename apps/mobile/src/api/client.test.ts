@@ -57,6 +57,113 @@ const rejection = (promise: Promise<unknown>) =>
     (error: unknown) => error as ApiError,
   )
 
+const BUNDLE = {
+  token: { mint: 'M', symbol: 'JUP', name: null, image: null, decimals: 6, price: 0.84, change24h: null },
+  chart: [{ t: 1_800_000_000, p: 0.8 }],
+  local: { buyers: 11, trend: 'Heating up', area: 'near' },
+  safety: { verdict: 'healthy', checks: [{ id: 'honeypot', level: 'ok', text: 'Fine' }], someUnavailable: false },
+  pool: { address: 'P', dex: null, url: 'https://www.geckoterminal.com/solana/pools/P' },
+  updatedAt: 1_800_000_000,
+  stale: false,
+}
+const ORDER = {
+  requestId: 'r',
+  transaction: 'AQID',
+  in: { mint: 'A', symbol: 'SOL', amount: '0.05', usd: 10 },
+  out: { mint: 'B', amount: '11.87' },
+  priceImpactPct: -0.1,
+  feeUsd: null,
+  expiresAt: 1_800_000_050,
+  problem: null,
+}
+const EXECUTED = { status: 'success', signature: '5'.repeat(88), outAmount: '11.87', problem: null }
+
+describe('tokens and buying', () => {
+  it('asks for a token with the window and area, signed in or not', async () => {
+    const { api, send } = setup(async () => json(BUNDLE), { token: null })
+    expect(await api.token('M', { cell: '87283472bffffff', window: '7d' })).toEqual(BUNDLE)
+    expect(send.mock.calls[0]![0]).toBe('https://api.test/v1/token/M?window=7d&cell=87283472bffffff')
+    await api.token('M', { window: '24h' })
+    expect(send.mock.calls[1]![0]).toBe('https://api.test/v1/token/M?window=24h')
+  })
+
+  it.each([
+    ['an unknown verdict', { safety: { ...BUNDLE.safety, verdict: 'great' } }],
+    ['no safety card', { safety: undefined }],
+  ])('refuses a token with %s instead of showing it as safe', async (_case, over) => {
+    const { api } = setup(async () => json({ ...BUNDLE, ...over }))
+    expect((await rejection(api.token('M', { window: '24h' }))).code).toBe('BAD_RESPONSE')
+  })
+
+  it('reads a check level it does not know as plain information', async () => {
+    const checks = [{ id: 'new', level: 'note', text: 'Includes exchange wallets' }]
+    const { api } = setup(async () => json({ ...BUNDLE, safety: { ...BUNDLE.safety, checks } }))
+    expect((await api.token('M', { window: '24h' })).safety.checks).toEqual([{ ...checks[0], level: 'info' }])
+  })
+
+  it('accepts a token with everything unknown', async () => {
+    const empty = {
+      ...BUNDLE,
+      token: { ...BUNDLE.token, symbol: null, decimals: null, price: null },
+      chart: null,
+      local: { buyers: null, trend: null, area: 'all' },
+      pool: null,
+    }
+    const { api } = setup(async () => json(empty))
+    expect(await api.token('M', { window: '24h' })).toEqual(empty)
+  })
+
+  it('reads balances, also when they are unknown', async () => {
+    const known = { amount: '0.42', usd: 61.5 }
+    const unknown = { amount: null, usd: null }
+    const { api } = setup(async () => json({ sol: known, usdc: unknown, skr: unknown }))
+    expect(await api.balances()).toEqual({ sol: known, usdc: unknown, skr: unknown })
+  })
+
+  it('asks for an order with only what the user picked', async () => {
+    const { api, send } = setup(async () => json(ORDER))
+    expect(await api.swap.order({ payWith: 'SOL', outputMint: 'B', usd: 10 })).toEqual(ORDER)
+    const [url, init] = send.mock.calls[0]!
+    expect(url).toBe('https://api.test/v1/swap/order')
+    expect(init).toMatchObject({ method: 'POST', body: '{"payWith":"SOL","outputMint":"B","usd":10}' })
+  })
+
+  it('reads an order with a problem', async () => {
+    const problem = { code: 'NOT_ENOUGH_FUNDS', message: 'You need about 0.004 SOL more for this buy.' }
+    const { api } = setup(async () => json({ ...ORDER, transaction: null, expiresAt: null, problem }))
+    expect(await api.swap.order({ payWith: 'SOL', outputMint: 'B', usd: 10 })).toMatchObject({ problem })
+  })
+
+  it.each([
+    ['an amount that is not a number', { out: { mint: 'B', amount: 'lots' } }],
+    ['an empty transaction', { transaction: '' }],
+    ['no problem field', { problem: undefined }],
+  ])('refuses an order with %s', async (_case, over) => {
+    const { api } = setup(async () => json({ ...ORDER, ...over }))
+    const order = api.swap.order({ payWith: 'SOL', outputMint: 'B', usd: 10 })
+    expect((await rejection(order)).code).toBe('BAD_RESPONSE')
+  })
+
+  it('sends a signed buy once and reads the result', async () => {
+    const { api, send } = setup(async () => json(EXECUTED))
+    expect(await api.swap.execute({ requestId: 'r', signedTransaction: 'AQID' })).toEqual(EXECUTED)
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ status: 'ok' }, { signature: 'not a signature!' }])('does not believe a result with %o', async (over) => {
+    const { api } = setup(async () => json({ ...EXECUTED, ...over }))
+    const result = api.swap.execute({ requestId: 'r', signedTransaction: 'AQID' })
+    expect((await rejection(result)).code).toBe('BAD_RESPONSE')
+  })
+
+  it('needs a session to buy', async () => {
+    const { api, send } = setup(async () => json(EXECUTED), { token: null })
+    const result = api.swap.execute({ requestId: 'r', signedTransaction: 'AQID' })
+    expect((await rejection(result)).code).toBe('UNAUTHORIZED')
+    expect(send).not.toHaveBeenCalled()
+  })
+})
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()

@@ -5,6 +5,8 @@ export type WalletErrorCode =
   | 'cancelled'
   /** The user refused to connect, or the wallet no longer accepts a saved connection. */
   | 'not-authorized'
+  /** The user connected another account than the one that signed in. */
+  | 'wrong-account'
   | 'no-wallet'
   /** The wallet cannot do this kind of request. */
   | 'unsupported'
@@ -41,4 +43,13 @@ export interface ThermalWallet {
   signMessage(address: string, message: Uint8Array): Promise<Uint8Array>
   /** Forgets the saved connection. Never opens the wallet. */
   disconnect(): Promise<void>
+}
+
+/** What buying needs on top. */
+export interface SigningWallet extends ThermalWallet {
+  /**
+   * Signs without sending, so nothing can move until the result is sent somewhere. Asks to connect first when
+   * the saved connection is gone or belongs to another account.
+   */
+  signTransaction(address: string, transaction: Uint8Array): Promise<Uint8Array>
 }

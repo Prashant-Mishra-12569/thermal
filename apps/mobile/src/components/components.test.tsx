@@ -2,7 +2,18 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fireEvent, render } from '@testing-library/react-native'
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Banner, Button, Chip, EmptyState, Pill, SkeletonRows } from '@/src/components'
+import {
+  Banner,
+  Button,
+  Chip,
+  EmptyState,
+  linePath,
+  Pill,
+  PriceChart,
+  SafetyCard,
+  SkeletonRows,
+  TokenRow,
+} from '@/src/components'
 import { copy } from '@/src/copy/strings'
 
 // Native image view, not available in tests.
@@ -83,6 +94,79 @@ describe('Pill', () => {
     expect(screen.getByText(icon, { includeHiddenElements: true })).toBeTruthy()
     expect(screen.getByText(words)).toBeTruthy()
     expect(screen.getByLabelText(`Safety check: ${words}`)).toBeTruthy()
+  })
+})
+
+describe('SafetyCard', () => {
+  const checks = [
+    { id: 'honeypot', level: 'ok', text: 'You can sell it (not a honeypot)' },
+    { id: 'mint_authority', level: 'warn', text: 'The creator can still print more' },
+    { id: 'freeze_authority', level: 'risk', text: 'Your tokens could be frozen' },
+  ] as const
+
+  it('shows every check as an icon and words, and says it is not advice', async () => {
+    const screen = await render(<SafetyCard checks={[...checks]} someUnavailable={false} />)
+    for (const icon of ['✓', '!', '✕']) expect(screen.getByText(icon, { includeHiddenElements: true })).toBeTruthy()
+    expect(screen.getByLabelText('Good: You can sell it (not a honeypot)')).toBeTruthy()
+    expect(screen.getByLabelText('Careful: The creator can still print more')).toBeTruthy()
+    expect(screen.getByLabelText('Red flag: Your tokens could be frozen')).toBeTruthy()
+    expect(screen.getByText(copy.safety.footer)).toBeTruthy()
+    expect(screen.queryByText(copy.safety.someUnavailable)).toBeNull()
+  })
+
+  it('shows plain information without calling it good or bad', async () => {
+    const info = { id: 'new', level: 'info', text: 'Includes exchange wallets' } as const
+    const screen = await render(<SafetyCard checks={[info]} someUnavailable={false} />)
+    expect(screen.getByLabelText('Includes exchange wallets')).toBeTruthy()
+    expect(screen.getByText('i', { includeHiddenElements: true })).toBeTruthy()
+  })
+
+  it('says when some checks are missing', async () => {
+    const screen = await render(<SafetyCard checks={[...checks]} someUnavailable />)
+    expect(screen.getByText(copy.safety.someUnavailable)).toBeTruthy()
+  })
+
+  it('never looks fine when nothing could be checked', async () => {
+    const screen = await render(<SafetyCard checks={[]} someUnavailable />)
+    expect(screen.getByText(copy.safety.noChecks)).toBeTruthy()
+    expect(screen.queryByText('✓', { includeHiddenElements: true })).toBeNull()
+  })
+})
+
+describe('PriceChart', () => {
+  it('places points by time and price', () => {
+    const points = [
+      { t: 0, p: 1 },
+      { t: 75, p: 3 },
+      { t: 100, p: 2 },
+    ]
+    expect(linePath(points)).toBe('M2.0 94.0 L239.0 2.0 L318.0 48.0')
+    expect(linePath(points.map(({ t }) => ({ t, p: 5 })))).toBe('M2.0 48.0 L239.0 48.0 L318.0 48.0')
+  })
+
+  it('says the low and the high, and draws nothing without enough points', async () => {
+    const screen = await render(
+      <PriceChart
+        points={[
+          { t: 1, p: 0.8 },
+          { t: 2, p: 0.95 },
+        ]}
+      />,
+    )
+    expect(screen.getByText('Last 24 hours: low $0.80, high $0.95')).toBeTruthy()
+    for (const points of [null, [], [{ t: 1, p: 1 }]]) {
+      expect((await render(<PriceChart points={points} />)).toJSON()).toBeNull()
+    }
+  })
+})
+
+describe('TokenRow', () => {
+  it('opens with one tap and is read as one thing, without the parts we do not have', async () => {
+    const onPress = vi.fn()
+    const token = { mint: 'M'.repeat(44), symbol: 'JUP', name: 'Jupiter', image: null, price: null, change24h: 4.2 }
+    const screen = await render(<TokenRow {...token} detail="11 buyers" onPress={onPress} />)
+    await fireEvent.press(screen.getByRole('button', { name: 'JUP, Jupiter, 11 buyers, +4.2% in 24 hours' }))
+    expect(onPress).toHaveBeenCalledOnce()
   })
 })
 
