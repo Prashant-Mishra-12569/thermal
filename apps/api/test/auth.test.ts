@@ -115,7 +115,7 @@ describe('POST /v1/auth/nonce', () => {
 
   it('rejects bad addresses and bad JSON', async () => {
     const { send } = makeApp();
-    for (const body of [{}, { address: 'nope' }, { address: '0x' + 'a'.repeat(40) }]) {
+    for (const body of [[], { address: 'nope' }, { address: '0x' + 'a'.repeat(40) }]) {
       const res = await send('POST', '/v1/auth/nonce', body);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -197,6 +197,45 @@ describe('POST /v1/auth/verify: proof', () => {
     expect((await send('POST', '/v1/auth/verify', { input, output })).status).toBe(400);
   });
 
+  describe('without an address, for one approval in the wallet', () => {
+    const open = async (send: ReturnType<typeof makeApp>['send']) => (await send('POST', '/v1/auth/nonce', {})).body.input;
+
+    it('signs in whichever account the wallet chose, once', async () => {
+      const [wallet, other] = [createWallet(), createWallet()];
+      const { send } = makeApp();
+      const input = await open(send);
+      expect(input).not.toHaveProperty('address');
+      const output = signed(wallet, input, { address: wallet.address });
+      const res = await send('POST', '/v1/auth/verify', { input, output });
+      expect(res.status).toBe(200);
+      expect((await send('GET', '/v1/me', undefined, res.body.token)).body.wallet).toBe(wallet.address);
+      for (const again of [output, signed(other, input, { address: other.address })]) {
+        expect((await send('POST', '/v1/auth/verify', { input, output: again })).body.error.code).toBe('NONCE_INVALID');
+      }
+    });
+
+    it("never signs in as an account that did not sign", async () => {
+      const [victim, attacker] = [createWallet(), createWallet()];
+      const { send } = makeApp();
+      const claims = [
+        // The attacker's signature over the victim's message, with either public key.
+        (input: SiwsInput) => ({ ...signed(attacker, input, { address: victim.address }), account: { address: victim.address } }),
+        (input: SiwsInput) => ({
+          ...signed(attacker, input, { address: victim.address }),
+          account: { address: victim.address, publicKey: attacker.publicKey },
+        }),
+        // The attacker's own valid message, presented as the victim's.
+        (input: SiwsInput) => ({ ...signed(attacker, input, { address: attacker.address }), account: { address: victim.address } }),
+      ];
+      for (const claim of claims) {
+        const input = await open(send);
+        const res = await send('POST', '/v1/auth/verify', { input, output: claim(input) });
+        expect([res.status, res.body.error.code]).toEqual([401, 'BAD_SIGNATURE']);
+      }
+      expect(await userRow(victim.address)).toBeUndefined();
+    });
+  });
+
   it('rejects an expired nonce', async () => {
     const wallet = createWallet();
     const { send, nonce } = makeApp();
@@ -268,7 +307,6 @@ describe('POST /v1/auth/verify: proof', () => {
       (i) => ({ ...signed(wallet, i), signature: b64(other.sign(createSignInMessageText(i))) }),
       (i) => ({ ...signed(wallet, i), signature: b64(new Uint8Array(64)) }),
       (i) => ({ ...signed(wallet, i), signature: b64('short') }),
-      (i) => ({ ...signed(wallet, i), account: { address: other.address } }),
       (i) => ({ ...signed(wallet, i), account: { address: wallet.address, publicKey: other.publicKey } }),
     ];
     for (const make of cases) {
@@ -277,6 +315,10 @@ describe('POST /v1/auth/verify: proof', () => {
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('BAD_SIGNATURE');
     }
+    // A request made for one account is no use to another.
+    const input = await nonce(wallet);
+    const res = await send('POST', '/v1/auth/verify', { input, output: signed(other, input) });
+    expect([res.status, res.body.error.code]).toEqual([401, 'NONCE_INVALID']);
   });
 
   it('still signs in when the follow-up throws, and keeps full addresses out of logs', async () => {

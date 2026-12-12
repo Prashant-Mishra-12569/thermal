@@ -27,7 +27,8 @@ export interface AuthDeps {
   onSignIn: (wallet: string) => Promise<void> | void;
 }
 
-const nonceBody = z.object({ address: solanaAddress });
+/** Without an address, one wallet approval covers connecting and signing in. */
+const nonceBody = z.object({ address: solanaAddress.optional() });
 
 const base64 = z.base64().min(1).max(8192);
 
@@ -35,7 +36,6 @@ const verifyBody = z.object({
   // Only these fields are read; the signed text is rebuilt from what the server stored.
   input: z.object({
     domain: z.string().max(255),
-    address: solanaAddress,
     chainId: z.string().max(64),
     nonce: z.string().min(1).max(128),
   }),
@@ -60,7 +60,7 @@ export function authRoutes(deps: AuthDeps): Hono {
     async (c) => {
       const { address } = await parseBody(c, nonceBody);
       const issuedAt = nowSec();
-      const row = { nonce: createNonce(), address, issuedAt, expiresAt: issuedAt + NONCE_TTL_SEC };
+      const row = { nonce: createNonce(), address: address ?? null, issuedAt, expiresAt: issuedAt + NONCE_TTL_SEC };
       await insertNonce(db, row);
       c.header('Cache-Control', 'no-store');
       return c.json({ input: buildSignInInput(appDomain, row) });
@@ -70,7 +70,7 @@ export function authRoutes(deps: AuthDeps): Hono {
   app.post('/auth/verify', async (c) => {
     const { input, output } = await parseBody(c, verifyBody);
 
-    const issued = await consumeNonce(db, input.nonce, input.address, nowSec());
+    const issued = await consumeNonce(db, input.nonce, output.account.address, nowSec());
     if (!issued) throw new ApiError(401, 'NONCE_INVALID', 'This sign-in request expired. Please try again.');
     if (input.domain !== appDomain) throw new ApiError(401, 'DOMAIN_MISMATCH', 'Sign-in was made for another site.');
     if (input.chainId !== CHAIN_ID) throw new ApiError(401, 'CHAIN_MISMATCH', 'Sign-in must be for Solana mainnet.');

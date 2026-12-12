@@ -19,21 +19,29 @@ export interface SiwsInput {
   expirationTime: string;
 }
 
-export interface IssuedNonce {
+export interface NewNonce {
   nonce: string;
-  address: string;
+  /** Null when the wallet will fill in its own address. */
+  address: string | null;
   /** Unix seconds. */
   issuedAt: number;
   expiresAt: number;
 }
 
+/** A used nonce, with the address that signed in. */
+export interface IssuedNonce extends NewNonce {
+  address: string;
+}
+
 export const createNonce = () => randomBytes(16).toString('hex');
 
 /** The sign-in input for a stored nonce. Same row in, same input out, so verify never trusts the client's copy. */
-export function buildSignInInput(domain: string, row: IssuedNonce): SiwsInput {
+export function buildSignInInput(domain: string, row: IssuedNonce): SiwsInput;
+export function buildSignInInput(domain: string, row: NewNonce): Omit<SiwsInput, 'address'> & { address?: string };
+export function buildSignInInput(domain: string, row: NewNonce) {
   return {
     domain,
-    address: row.address,
+    ...(row.address === null ? {} : { address: row.address }),
     statement: STATEMENT,
     uri: `https://${domain}`,
     version: '1',
