@@ -1,8 +1,7 @@
 import { FlexWidget, OverlapWidget, SvgWidget, TextWidget } from 'react-native-android-widget'
-import { formatPct } from '@thermal/shared/format'
 import { copy } from '@/src/copy/strings'
-import { hexPoints } from '@/src/theme/hex-shape'
-import { colors, heatColor } from '@/src/theme/tokens'
+import { colors } from '@/src/theme/tokens'
+import { CORNER, drawField, headerOf, LOOKS, placeBlooms, type Bloom, type Look } from './field'
 import type { Glance, GlanceRow } from './glance'
 
 export const WIDGET_NAME = 'HotNearYou'
@@ -12,116 +11,118 @@ const SERIF = 'InstrumentSerif_400Regular'
 const SANS = 'Geist_500Medium'
 const BOLD = 'Geist_600SemiBold'
 
-const HEADER = 44
-const ROW = 40
-const HEX = 34
-
 export interface GlanceWidgetProps {
-  /** Null before the first answer, or when there is none. */
+  /** Null before the first answer. */
   glance: Glance | null
-  /** In dp. Fewer rows when the widget is low. */
+  /** In dp. */
+  width: number
   height: number
+  look: Look
 }
 
+/** The same picture for a light and a dark phone. Android picks one. */
+export const glanceWidget = (props: Omit<GlanceWidgetProps, 'look'>) => ({
+  light: <GlanceWidget {...props} look="light" />,
+  dark: <GlanceWidget {...props} look="dark" />,
+})
+
 /**
- * The three hottest tokens on the home screen. Android draws this from a description, not with React Native, so
- * these functions are called directly and may not use hooks, not even the ones the compiler adds.
+ * A thermal picture for the home screen: the three hottest tokens as hexagons, as large and as warm as their number
+ * of buyers. Android draws this from a description, not with React Native, so these functions are called directly
+ * and may not use hooks, not even the ones the compiler adds.
  */
-export function GlanceWidget({ glance, height }: GlanceWidgetProps) {
+export function GlanceWidget({ glance, width, height, look }: GlanceWidgetProps) {
   'use no memo'
-  const fits = Math.max(1, Math.floor((height - HEADER - 20) / ROW))
-  const rows = glance?.rows.slice(0, fits) ?? []
+  const { ground, words, quiet } = LOOKS[look]
+  const rows = glance?.rows ?? []
+  const blooms = placeBlooms(
+    width,
+    height,
+    rows.map((r) => r.heat),
+  )
+  const header = headerOf(height)
   return (
-    <FlexWidget
-      accessibilityLabel={glance ? `${glance.title}: ${rows.map((r) => r.symbol).join(', ')}` : copy.widget.name}
+    <OverlapWidget
+      accessibilityLabel={rows.length ? `${glance?.title}: ${rows.map((r) => r.symbol).join(', ')}` : copy.widget.name}
       clickAction="OPEN_APP"
-      style={{
-        backgroundColor: colors.paper,
-        borderRadius: 24,
-        flexDirection: 'column',
-        height: 'match_parent',
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        width: 'match_parent',
-      }}
+      style={{ backgroundColor: ground, borderRadius: CORNER, height: 'match_parent', width: 'match_parent' }}
     >
+      <SvgWidget style={{ height, width }} svg={drawField(width, height, blooms, look)} />
       <FlexWidget
         style={{
           alignItems: 'center',
           flexDirection: 'row',
-          height: HEADER - 6,
+          height: header,
           justifyContent: 'space-between',
+          paddingHorizontal: 16,
           width: 'match_parent',
         }}
       >
         <TextWidget
           maxLines={1}
-          style={{ color: colors.ink, fontFamily: SERIF, fontSize: 21 }}
+          style={{ color: words, fontFamily: SERIF, fontSize: header > 30 ? 21 : 16 }}
           text={glance?.title ?? copy.widget.name}
           truncate="END"
         />
-        <SvgWidget style={{ height: 22, width: 22 }} svg={MARK} />
-      </FlexWidget>
-      {rows.length ? (
-        rows.map((row) => <Row key={row.mint} row={row} />)
-      ) : (
-        <TextWidget style={{ color: colors.ink2, fontFamily: SANS, fontSize: 13 }} text={copy.widget.empty} />
-      )}
-      <FlexWidget style={{ flex: 1, justifyContent: 'flex-end', width: 'match_parent' }}>
         <TextWidget
-          maxLines={1}
-          style={{ color: colors.ink2, fontFamily: SANS, fontSize: 10 }}
-          text={footer(glance)}
-          truncate="END"
+          maxLines={2}
+          style={{ color: quiet, fontFamily: SANS, fontSize: 9, textAlign: 'right' }}
+          text={source(glance)}
         />
       </FlexWidget>
-    </FlexWidget>
+      {blooms.map((bloom, i) => (
+        <Token bloom={bloom} key={rows[i]!.mint} row={rows[i]!} />
+      ))}
+    </OverlapWidget>
   )
 }
 
-function Row({ row }: { row: GlanceRow }) {
+/** The words on one hexagon. Always dark: every colour of the heat ramp is made for that. */
+function Token({ bloom: { x, y, r }, row: { mint, symbol, buyers } }: { bloom: Bloom; row: GlanceRow }) {
   'use no memo'
-  const { mint, symbol, buyers, change24h, heat } = row
+  const size = r * 2
   return (
     <FlexWidget
       accessibilityLabel={buyers === null ? symbol : `${symbol}, ${copy.heat.buyers(buyers)}`}
       clickAction="OPEN_URI"
       clickActionData={{ uri: `thermal://token/${mint}` }}
-      style={{ alignItems: 'center', flexDirection: 'row', height: ROW, width: 'match_parent' }}
+      style={{
+        alignItems: 'center',
+        flexDirection: 'column',
+        height: size,
+        justifyContent: 'center',
+        marginLeft: Math.round(x - r),
+        marginTop: Math.round(y - r),
+        width: size,
+      }}
     >
-      <OverlapWidget style={{ height: HEX, width: HEX }}>
-        <SvgWidget style={{ height: HEX, width: HEX }} svg={hexagon(heatColor(heat))} />
-        <FlexWidget style={{ alignItems: 'center', height: HEX, justifyContent: 'center', width: HEX }}>
-          <TextWidget
-            style={{ color: colors.ink, fontFamily: BOLD, fontSize: 13 }}
-            text={buyers === null ? symbol.slice(0, 1) : String(buyers)}
-          />
-        </FlexWidget>
-      </OverlapWidget>
-      <FlexWidget style={{ flex: 1, paddingLeft: 10 }}>
-        <TextWidget
-          maxLines={1}
-          style={{ color: colors.ink, fontFamily: BOLD, fontSize: 16 }}
-          text={symbol}
-          truncate="END"
-        />
-      </FlexWidget>
       <TextWidget
-        style={{ color: colors.ink2, fontFamily: SANS, fontSize: 13 }}
-        text={change24h === null ? '' : formatPct(change24h, { signed: true })}
+        // Long names get smaller, so they stay inside the hexagon.
+        allowFontScaling={false}
+        maxLines={1}
+        style={{
+          color: colors.ink,
+          fontFamily: BOLD,
+          fontSize: Math.round(Math.min(r * 0.46, (r * 2.2) / symbol.length)),
+        }}
+        text={symbol}
+        truncate="END"
       />
+      {buyers === null ? null : (
+        <TextWidget
+          allowFontScaling={false}
+          maxLines={1}
+          style={{ color: colors.ink, fontFamily: SANS, fontSize: Math.round(Math.max(9, r * 0.22)) }}
+          text={copy.heat.buyers(buyers)}
+        />
+      )}
     </FlexWidget>
   )
 }
 
-/** Says whose buys these are and where the numbers come from. */
-function footer(glance: Glance | null): string {
+/** Where the numbers come from, whose buys they are, and how old. */
+function source(glance: Glance | null): string {
   if (!glance) return copy.widget.source
   const time = new Date(glance.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  return [glance.note, copy.widget.source, time].filter(Boolean).join(' · ')
+  return `${copy.widget.source}\n${[glance.note, time].filter(Boolean).join(' · ')}`
 }
-
-const hexagon = (color: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><polygon points="${hexPoints(20, 20, 17)}" fill="${color}" stroke="${color}" stroke-width="5" stroke-linejoin="round"/></svg>`
-
-const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><polygon points="${hexPoints(20, 20, 16)}" fill="${colors.heat3}" stroke="${colors.heat4}" stroke-width="5" stroke-linejoin="round"/><circle cx="20" cy="20" r="4.5" fill="${colors.surface}"/></svg>`

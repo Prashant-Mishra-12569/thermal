@@ -14,7 +14,7 @@ import { useApp } from '@/src/state/app-store'
 import { colors } from '@/src/theme/tokens'
 import { loadGlance, type Glance } from './glance'
 import { findSpike, mayTell, recent } from './spike'
-import { GlanceWidget, WIDGET_NAME } from './widget'
+import { glanceWidget, WIDGET_NAME } from './widget'
 
 const TASK = 'thermal.look-around'
 const CHANNEL = 'heat'
@@ -39,7 +39,7 @@ export async function refreshWidget(): Promise<void> {
   if (!glance) return
   await requestWidgetUpdate({
     widgetName: WIDGET_NAME,
-    renderWidget: ({ height }) => <GlanceWidget glance={glance} height={height} />,
+    renderWidget: ({ width, height }) => glanceWidget({ glance, height, width }),
   })
 }
 
@@ -115,10 +115,10 @@ export function registerBackground(): void {
 
   registerWidgetTaskHandler(async ({ widgetAction, widgetInfo, renderWidget }) => {
     if (widgetAction === 'WIDGET_DELETED' || widgetAction === 'WIDGET_CLICK') return
-    const { height } = widgetInfo
-    if (widgetAction === 'WIDGET_ADDED') renderWidget(<GlanceWidget glance={null} height={height} />)
+    const { height, width } = widgetInfo
+    if (widgetAction === 'WIDGET_ADDED') renderWidget(glanceWidget({ glance: null, height, width }))
     const glance = await glanceNow()
     // Without an answer the last one stays. It says how old it is.
-    if (glance) renderWidget(<GlanceWidget glance={glance} height={height} />)
+    if (glance) renderWidget(glanceWidget({ glance, height, width }))
   })
 }

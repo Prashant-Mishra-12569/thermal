@@ -362,7 +362,6 @@ export const copy = {
     owners: 'Seeker owners buy',
     everywhere: 'Everywhere',
     sample: 'Sample',
-    empty: 'Opens with the next update.',
     source: 'Data: CoinGecko',
   },
 

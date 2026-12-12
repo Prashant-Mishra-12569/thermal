@@ -3,6 +3,7 @@ import type { Heat, Room } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
 import { useApp } from '@/src/state/app-store'
 import { lookForSpike, refreshWidget, turnOffAlerts, turnOnAlerts } from './background'
+import { drawField, headerOf, placeBlooms } from './field'
 import { loadGlance } from './glance'
 import { findSpike, isQuietHour, mayTell } from './spike'
 import { GlanceWidget } from './widget'
@@ -98,14 +99,14 @@ describe('what the widget shows', () => {
     expect([title, rows.map((r) => [r.symbol, r.buyers])]).toEqual([copy.heat.trending, [['WIF', null]]])
   })
 
-  it('draws as many rows as fit, names CoinGecko and leads to the token', async () => {
+  it('names CoinGecko, the time and the buyers, and leads to the token', async () => {
     const glance = await loadGlance(fake, 'CELL', NOON.getTime())
-    const drawn = (height: number) => JSON.stringify(expand(GlanceWidget({ glance, height })))
-    expect(drawn(180)).toContain('BONK')
-    expect(drawn(110)).not.toContain('BONK')
-    expect(drawn(180)).toContain('Data: CoinGecko')
-    expect(drawn(180)).toContain('thermal://token/A')
-    expect(JSON.stringify(expand(GlanceWidget({ glance: null, height: 110 })))).toContain(copy.widget.empty)
+    const drawn = JSON.stringify(expand(GlanceWidget({ glance, height: 200, width: 300, look: 'dark' })))
+    for (const words of ['Data: CoinGecko', '12:30', '6 buyers', 'BONK', 'thermal://token/A'])
+      expect(drawn).toContain(words)
+    const empty = JSON.stringify(expand(GlanceWidget({ glance: null, height: 110, width: 180, look: 'light' })))
+    expect(empty).toContain(copy.widget.name)
+    expect(empty).not.toContain('NaN')
   })
 
   it('asks the server nothing when there is no widget', async () => {
@@ -115,6 +116,48 @@ describe('what the widget shows', () => {
     phone.widgets.mockResolvedValue([{ height: 180 }])
     await refreshWidget()
     expect(phone.draw).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the thermal picture', () => {
+  const SIZES = [
+    [180, 110],
+    [266, 232],
+    [330, 110],
+    [330, 170],
+    [420, 260],
+  ] as const
+
+  it('keeps the hexagons apart and inside the widget at every size', () => {
+    for (const [w, h] of SIZES) {
+      for (const heats of [[0.9, 0.65, 0.53], [0.9, 0.9, 0.9], [0.9, 0.2, 0.16], [0.3]]) {
+        const blooms = placeBlooms(w, h, heats)
+        expect(blooms.length, `${w}x${h}`).toBeGreaterThan(0)
+        for (const [i, a] of blooms.entries()) {
+          expect(a.x - a.r * 0.87).toBeGreaterThanOrEqual(0)
+          expect(a.x + a.r * 0.87).toBeLessThanOrEqual(w)
+          expect(a.y - a.r).toBeGreaterThanOrEqual(headerOf(h) - 7)
+          expect(a.y + a.r).toBeLessThanOrEqual(h)
+          for (const b of blooms.slice(i + 1))
+            expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan((a.r + b.r) * 0.95)
+        }
+      }
+    }
+  })
+
+  it('draws more buyers as a larger hexagon', () => {
+    const [first, second, third] = placeBlooms(330, 170, [0.9, 0.6, 0.3])
+    expect(first!.r).toBeGreaterThan(second!.r)
+    expect(second!.r).toBeGreaterThan(third!.r)
+  })
+
+  it('is valid in both looks and small enough for a widget', () => {
+    for (const look of ['light', 'dark'] as const) {
+      const svg = drawField(420, 260, placeBlooms(420, 260, [0.9, 0.6, 0.3]), look)
+      expect(svg).not.toMatch(/NaN|undefined|#[0-9a-f]*-/)
+      expect(svg.length).toBeLessThan(80_000)
+    }
+    expect(drawField(180, 110, [], 'dark')).toMatch(/^<svg .*<\/svg>$/)
   })
 })
 
