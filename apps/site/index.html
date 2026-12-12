@@ -4,30 +4,133 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thermal: feel the heat around you</title>
-<meta name="description" content="An Android app that shows what verified Seeker owners near you are buying, on a calm map.">
+<meta name="description" content="An Android app that shows what verified Seeker owners near you are buying on Solana, on a calm map, with a safety check in plain words.">
 <meta name="theme-color" content="#fbfaf7">
 <link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="canonical" href="https://getthermal.pages.dev/">
 <meta property="og:title" content="Thermal: feel the heat around you">
 <meta property="og:description" content="What verified Seeker owners near you are buying, live on a calm map.">
 <meta property="og:image" content="https://getthermal.pages.dev/og.png">
+<meta property="og:url" content="https://getthermal.pages.dev/">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/fonts/InstrumentSerif_400Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
+<script type="module" src="/home.js"></script>
 </head>
 <body>
-<header><a href="/"><img src="/logo.png" width="32" height="32" alt="">thermal</a></header>
-<main>
-  <h1>Feel the heat <i>around you.</i></h1>
-  <p class="lead">Thermal shows what verified Seeker owners near you are buying, on a calm map. It is being built now for Android.</p>
-  <ul class="points">
-    <li><b>Real people, real buys</b>Only wallets with a Seeker Genesis Token or real trading history count.</li>
-    <li><b>A safety check in plain words</b>Can it be frozen? Can more be printed? Answered with CoinGecko data before you buy.</li>
-    <li><b>Your spot stays yours</b>Only your rough area, about 5 km². Groups smaller than three people are never shown.</li>
-  </ul>
-  <a class="button" href="https://github.com/Prashant-Mishra-12569/thermal">See the code on GitHub</a>
+
+<div class="hero">
+  <canvas id="field" aria-hidden="true"></canvas>
+  <header class="top">
+    <a href="/"><img src="/logo.png" width="32" height="32" alt="">thermal</a>
+    <nav>
+      <a href="https://github.com/Prashant-Mishra-12569/thermal">Code</a>
+      <a href="/privacy">Privacy</a>
+      <a href="#get">Download</a>
+    </nav>
+  </header>
+  <div class="stage">
+    <div class="say">
+      <h1 class="serif">Feel the heat around you.</h1>
+      <p>Thermal is a calm map of what real Seeker owners near you are buying on Solana. Not what they post. What they buy.</p>
+      <div class="get">
+        <a class="button" href="https://github.com/Prashant-Mishra-12569/thermal/releases/latest/download/thermal.apk">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M5.6 8.4 10 12.8l4.4-4.4M3.5 16.8h13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download for Android
+        </a>
+        <small>Free and open source.<br>Works with Phantom, Solflare and Seeker.</small>
+      </div>
+    </div>
+    <div class="phone"><div class="device"><img src="/img/list.webp" width="640" height="1422" alt="The Thermal map with a list of what Seeker owners are buying: SKR, JUP, cbBTC"></div></div>
+  </div>
+</div>
+
+<main class="page">
+
+<section id="live" class="wide" hidden>
+  <h2 id="live-sentence" class="serif" aria-live="polite"></h2>
+  <p id="live-source"></p>
+  <div id="live-row"></div>
+</section>
+
+<section id="safety" class="wide" hidden>
+  <h2 class="serif">Trouble breaks away before you read a word.</h2>
+  <p class="intro">Every token is one hexagon with six sides. Sound sides stay solid. Problem sides run hot and come loose. Pick one: this is a real check, running now.</p>
+  <div id="picker" role="group" aria-label="Choose a token"></div>
+  <div class="inspect">
+    <svg id="hexagon" viewBox="-250 -185 500 370" role="img" aria-label="The token as a hexagon. The text next to it says the same in words.">
+      <defs>
+        <radialGradient id="warm" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="146"><stop offset=".2" stop-color="#fff1dc"/><stop offset=".62" stop-color="#ffd29a"/><stop offset="1" stop-color="#ff9f5a"/></radialGradient>
+        <radialGradient id="hot" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="162"><stop offset=".2" stop-color="#ffd29a"/><stop offset=".55" stop-color="#ff6a3d"/><stop offset="1" stop-color="#e8336b"/></radialGradient>
+      </defs>
+    </svg>
+    <div id="verdict" aria-live="polite" aria-busy="false">
+      <h3 id="verdict-title" class="serif"></h3>
+      <p id="verdict-body"></p>
+      <ul id="reasons"></ul>
+    </div>
+  </div>
+</section>
+
+<section class="three wide">
+  <div>
+    <h2 class="serif">Nobody lights up alone.</h2>
+    <p>Your phone turns your position into a hexagon about 5 km² wide and forgets the rest. And a place only glows once three verified people are in it. Try it.</p>
+    <p id="seat-words" aria-live="polite"></p>
+  </div>
+  <div id="seats" data-count="0">
+    <button class="seat" type="button" aria-pressed="true" aria-label="First person"><svg viewBox="0 0 100 115.5" aria-hidden="true"><polygon points="50,4 96,30.6 96,84.9 50,111.5 4,84.9 4,30.6"/><circle cx="50" cy="57.7" r="13"/></svg></button>
+    <button class="seat" type="button" aria-pressed="false" aria-label="Second person"><svg viewBox="0 0 100 115.5" aria-hidden="true"><polygon points="50,4 96,30.6 96,84.9 50,111.5 4,84.9 4,30.6"/><circle cx="50" cy="57.7" r="13"/></svg></button>
+    <button class="seat" type="button" aria-pressed="false" aria-label="Third person"><svg viewBox="0 0 100 115.5" aria-hidden="true"><polygon points="50,4 96,30.6 96,84.9 50,111.5 4,84.9 4,30.6"/><circle cx="50" cy="57.7" r="13"/></svg></button>
+  </div>
+</section>
+
+<section class="walk" aria-label="Screens of the app">
+  <h2 class="serif">One thumb, start to finish.</h2>
+  <div class="strip" tabindex="0">
+    <figure><div class="device"><img loading="lazy" src="/img/home-dark.webp" width="640" height="1422" alt="A phone home screen with the Thermal widget: three large glowing hexagons, SKR, JUP and ZEC"></div><figcaption><b>Glance</b>The widget is a thermal picture of the three hottest tokens. More buyers, bigger hexagon.</figcaption></figure>
+    <figure><div class="device"><img loading="lazy" src="/img/list-full.webp" width="640" height="1422" alt="A list of tokens with the number of buyers and how many still hold"></div><figcaption><b>Look closer</b>How many bought it, and how many still have it. Conviction, not noise.</figcaption></figure>
+    <figure><div class="device"><img loading="lazy" src="/img/token.webp" width="640" height="1422" alt="The safety check of JUP: a dark hexagon with one side broken away"></div><figcaption><b>Check</b>Can you sell it? Who owns it? Plain answers from CoinGecko, Jupiter and the chain.</figcaption></figure>
+    <figure><div class="device"><img loading="lazy" src="/img/buy.webp" width="640" height="1422" alt="Buying 10 dollars of JUP with SOL"></div><figcaption><b>Buy</b>Hold the button, approve in your own wallet. Pay with SOL, USDC or SKR.</figcaption></figure>
+    <figure><div class="device"><img loading="lazy" src="/img/room.webp" width="640" height="1422" alt="A room called Breakpoint Hall B as a ticket with a QR code"></div><figcaption><b>Meet</b>At an event, scan the ticket or tap a sticker, and see what the room is buying.</figcaption></figure>
+  </div>
+</section>
+
+<section class="ask wide">
+  <h2 class="serif">Fair questions.</h2>
+  <dl>
+    <dt>Where do the numbers come from?</dt>
+    <dd>From CoinGecko. Its wallet trades are the heat, its token and pool data are the safety check, its prices are the prices. Thirteen endpoints do the work, and <a href="https://github.com/Prashant-Mishra-12569/thermal#how-coingecko-api-is-used">each one is listed with the code that uses it</a>.</dd>
+    <dt>How do you know the people are real?</dt>
+    <dd>Seeker owners prove it with the Genesis Token that comes with the phone, and each token counts for one wallet only. Other wallets need a real trading history and count half. Everyone else can look, but adds no heat.</dd>
+    <dt>Can anyone see where I am?</dt>
+    <dd>No. The app cannot even ask Android for your exact position. Nobody sees your wallet either, only groups of three or more. One switch makes you a ghost, another deletes everything. <a href="/privacy">Read the short policy</a>.</dd>
+    <dt>Who holds my money?</dt>
+    <dd>You do. Thermal prepares a swap through Jupiter, your own wallet signs it. The app never sees a key, and a single buy cannot be larger than $100.</dd>
+    <dt>What happens when nobody is near me?</dt>
+    <dd>You see what a random sample of 150 Seeker owners is buying, clearly marked as a sample. Those are the numbers at the top of this page.</dd>
+  </dl>
+</section>
+
+<section id="get" class="last wide">
+  <div>
+    <h2 class="serif">Go and feel it.</h2>
+    <div class="get">
+      <a class="button" href="https://github.com/Prashant-Mishra-12569/thermal/releases/latest/download/thermal.apk">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M5.6 8.4 10 12.8l4.4-4.4M3.5 16.8h13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Download for Android
+      </a>
+      <small>Android asks once whether your browser may install apps.<br>The <a href="https://github.com/Prashant-Mishra-12569/thermal/releases">release page</a> has the checksum and older versions.</small>
+    </div>
+  </div>
+  <div class="code-box"><img src="/img/qr.svg" width="156" height="156" alt="QR code for getthermal.pages.dev">Scan to open this page on your phone</div>
+</section>
 </main>
-<footer>
+
+<footer class="wide">
   <p>Market data powered by <a href="https://www.coingecko.com/en/api/">CoinGecko API</a>. Nothing here is financial advice.</p>
-  <p><a href="/privacy">Privacy policy</a> &nbsp; <a href="/terms">Terms of use</a></p>
+  <nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/Prashant-Mishra-12569/thermal">GitHub</a></nav>
 </footer>
 </body>
 </html>

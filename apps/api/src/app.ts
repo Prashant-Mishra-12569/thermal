@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
@@ -63,7 +64,11 @@ export function createApp(deps: AppDeps = {}): Hono {
     });
   });
 
-  app.use('*', secureHeaders());
+  // Our website shows live numbers. Public reads only, and without credentials.
+  const site = `https://${deps.appDomain ?? DEFAULT_APP_DOMAIN}`;
+  for (const path of ['/v1/heat', '/v1/trending', '/v1/token/*']) app.use(path, cors({ origin: site, allowMethods: ['GET'] }));
+
+  app.use('*', secureHeaders({ crossOriginResourcePolicy: false }));
 
   app.route('/v1', healthRoutes({ version: deps.version ?? VERSION, db: deps.db }));
 

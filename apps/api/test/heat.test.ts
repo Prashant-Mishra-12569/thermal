@@ -281,6 +281,14 @@ describe('GET /v1/heat', () => {
     expect((await near()).body.hot.map((t: any) => t.mint)).toEqual([BONK]);
   });
 
+  it('lets our website read it, and no other site', async () => {
+    const from = async (origin: string, path = '/v1/heat?scope=all') =>
+      (await app.request(path, { headers: { origin } })).headers.get('access-control-allow-origin');
+    expect(await from('https://getthermal.pages.dev')).toBe('https://getthermal.pages.dev');
+    expect(await from('https://evil.test')).toBeNull();
+    expect(await from('https://getthermal.pages.dev', '/v1/me')).toBeNull();
+  });
+
   it('rejects bad input', async () => {
     for (const q of ['scope=near', 'scope=near&cell=nope', `scope=near&cell=${PARENT}`, 'scope=x', 'scope=all&window=2h', 'scope=all&zoom=x']) {
       const res = await get(`/v1/heat?${q}`);
