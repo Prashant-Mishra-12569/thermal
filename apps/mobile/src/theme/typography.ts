@@ -15,6 +15,8 @@ export const fonts = {
 
 export const typography = {
   display: { fontFamily: fonts.display, fontSize: 40, lineHeight: 44 },
+  /** Titles on the map sheet and on cards. */
+  heading: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34 },
   title: { fontFamily: fonts.semibold, fontSize: 22, lineHeight: 28 },
   headline: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22 },
   /** Short paragraphs under a display title. */

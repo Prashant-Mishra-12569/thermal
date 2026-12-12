@@ -18,6 +18,7 @@ const PROPS: HeatMapProps = {
   cells: CELLS,
   onSelect: () => undefined,
   onZoom: () => undefined,
+  onThere: () => undefined,
   returning: true,
   selected: null,
   sheetHalf: 400,

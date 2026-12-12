@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
 import { Linking, StyleSheet, Text } from 'react-native'
-import { Banner, Button, Mark, Screen } from '@/src/components'
+import { Banner, Button, Honeycomb, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { links } from '@/src/links'
+import { BackButton } from '@/src/nav/back-button'
 import { api, tokens, wallet } from '@/src/services'
 import { useApp } from '@/src/state/app-store'
 import { readRoomCode } from '@/src/rooms/code'
@@ -75,7 +76,8 @@ export default function Connect() {
         </>
       }
     >
-      <Mark size={96} />
+      <BackButton disabled={step !== null} />
+      <Honeycomb seat="empty" />
       <Text accessibilityRole="header" style={styles.title}>
         {copy.connect.title}
       </Text>
@@ -95,7 +97,7 @@ export default function Connect() {
 }
 
 const styles = StyleSheet.create({
-  title: { ...typography.display, color: colors.ink, marginTop: spacing.xxl },
+  title: { ...typography.display, color: colors.ink, marginTop: spacing.sm },
   body: { ...typography.lead, color: colors.ink2 },
   legal: { ...typography.caption, color: colors.ink2, paddingVertical: spacing.md, textAlign: 'center' },
 })

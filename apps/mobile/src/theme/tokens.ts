@@ -76,6 +76,8 @@ export const motion = {
   /** Hexagons rise in three waves, the nearest first. */
   hexGrow: { duration: 600, waves: 3, stagger: 120 },
   hexFade: 300,
+  /** Back to the own area. */
+  mapHome: 900,
   /** `step` is the time between two small changes: a calm pulse does not need every frame. */
   breathing: { duration: 2400, amount: 0.08, count: 3, step: 100 },
   numberChange: 400,

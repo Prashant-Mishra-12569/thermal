@@ -2,18 +2,29 @@ import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet'
 import { timeAgo } from '@thermal/shared/format'
 import { useRouter } from 'expo-router'
 import { useEffect, useRef } from 'react'
-import { Share, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native'
+import type { SharedValue } from 'react-native-reanimated'
 import type { Heat, HeatCell, Trending } from '@/src/api/schemas'
-import { Banner, Button, Chip, EmptyState, SkeletonRows, TokenRow, type TokenRowProps } from '@/src/components'
+import {
+  Banner,
+  Button,
+  EmptyState,
+  Nudge,
+  Segmented,
+  SkeletonRows,
+  TokenRow,
+  type TokenRowProps,
+} from '@/src/components'
 import { useScreenReader } from '@/src/components/use-screen-reader'
 import { copy } from '@/src/copy/strings'
 import { links } from '@/src/links'
 import { useApp } from '@/src/state/app-store'
 import { useNow } from '@/src/state/use-now'
-import { colors, elevation, motion, radius, screenPadding, spacing } from '@/src/theme/tokens'
+import { colors, elevation, motion, radius, screenPadding, spacing, touch } from '@/src/theme/tokens'
 import { typography } from '@/src/theme/typography'
 import { AreaView } from './area-view'
-import { WindowChips } from './window-chips'
+import { FirstThree } from './first-three'
+import { WindowPicker } from './window-picker'
 
 const HALF = 1
 /** Seconds. The server keeps an answer for a minute, so anything younger is simply now. */
@@ -35,10 +46,13 @@ export interface HotSheetProps {
   onBack: () => void
   /** Goes to the next area, the warmest first. */
   onNext: () => void
+  /** Kept up to date with where the sheet is, for what rides on it. */
+  sheetTop: SharedValue<number>
 }
 
 export function HotSheet(props: HotSheetProps) {
-  const { heat, loading, error, failedAt, onRetry, trending, elsewhere, offline, selected, onBack, onNext } = props
+  const { heat, loading, error, failedAt, onRetry, trending, elsewhere, offline, selected, onBack, onNext, sheetTop } =
+    props
   const router = useRouter()
   const { scope, setScope, window, area, session, room } = useApp()
   const sheet = useRef<BottomSheet>(null)
@@ -86,6 +100,7 @@ export function HotSheet(props: HotSheetProps) {
     <BottomSheet
       // Otherwise a screen reader sees the whole sheet as one thing.
       accessible={false}
+      animatedPosition={sheetTop}
       backgroundStyle={styles.sheet}
       enableDynamicSizing={false}
       handleIndicatorStyle={styles.handle}
@@ -109,22 +124,39 @@ export function HotSheet(props: HotSheetProps) {
           ListHeaderComponent={
             <View style={styles.header}>
               <View>
-                <Text accessibilityRole="header" style={styles.title}>
-                  {title}
-                </Text>
+                <View style={styles.top}>
+                  <Text accessibilityRole="header" style={styles.title}>
+                    {title}
+                  </Text>
+                  <WindowPicker />
+                </View>
                 <Text style={styles.subtitle}>{subtitle}</Text>
                 {sample ? <Text style={styles.subtitle}>{sampleWords.note}</Text> : null}
                 {old ? (
                   <Text style={styles.subtitle}>{copy.common.updated(timeAgo(now / 1000, heat.updatedAt))}</Text>
                 ) : null}
               </View>
-              <View style={styles.chips}>
-                <Chip label={copy.heat.scope.near} onPress={() => setScope('near')} selected={scope === 'near'} />
-                {room ? <Chip label={room.name} onPress={() => setScope('room')} selected={inRoom} /> : null}
-                <Chip label={copy.heat.scope.all} onPress={() => setScope('all')} selected={scope === 'all'} />
-                {room ? null : <Chip label={copy.rooms.chip} onPress={() => router.push('/room')} />}
+              <View style={styles.scopes}>
+                <Segmented
+                  onChange={setScope}
+                  options={[
+                    { value: 'near', label: copy.heat.scope.near },
+                    ...(room ? [{ value: 'room' as const, label: room.name }] : []),
+                    { value: 'all', label: copy.heat.scope.all },
+                  ]}
+                  value={scope}
+                />
+                {room ? null : (
+                  <Pressable
+                    accessibilityLabel={copy.rooms.chipLabel}
+                    accessibilityRole="button"
+                    onPress={() => router.push('/room')}
+                    style={({ pressed }) => [styles.join, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.joinLabel}>{`+ ${copy.rooms.chip}`}</Text>
+                  </Pressable>
+                )}
               </View>
-              <WindowChips />
               {screenReader && heat?.cells.length ? (
                 <Button label={copy.area.explore} onPress={onNext} variant="secondary" />
               ) : null}
@@ -135,30 +167,18 @@ export function HotSheet(props: HotSheetProps) {
                   tone="caution"
                 />
               ) : null}
-              {inRoom ? null : area?.source !== 'shared' ? (
-                <Banner
-                  action={{ label: copy.heat.shareArea, onPress: () => router.push('/location') }}
-                  message={area ? copy.city.body : copy.heat.noArea}
-                />
-              ) : !session ? (
-                <Banner
-                  action={{ label: copy.connect.button, onPress: () => router.push('/connect') }}
-                  message={copy.heat.signInToCount}
-                />
-              ) : null}
+              {quiet ? <FirstThree body={empty.body} title={empty.title} /> : null}
               {inRoom ? (
                 <Button label={copy.rooms.invite} onPress={() => router.push('/room')} variant="secondary" />
-              ) : null}
-              {quiet ? (
-                <EmptyState body={empty.body} title={empty.title}>
-                  {inRoom ? null : <Button label={copy.heat.empty.invite} onPress={invite} />}
-                  {scope === 'near' ? (
-                    <Button label={copy.heat.empty.seeAll} onPress={() => setScope('all')} variant="secondary" />
-                  ) : null}
-                </EmptyState>
+              ) : area?.source !== 'shared' ? (
+                <Nudge {...copy.heat.nudge.area} onPress={() => router.push('/location')} />
+              ) : !session ? (
+                <Nudge {...copy.heat.nudge.wallet} onPress={() => router.push('/connect')} />
+              ) : quiet ? (
+                <Button label={copy.heat.empty.invite} onPress={invite} variant="secondary" />
               ) : null}
               {quiet && rows.length ? (
-                <View>
+                <View style={styles.more}>
                   <Text accessibilityRole="header" style={styles.section}>
                     {others ? copy.heat.elsewhere : copy.heat.trending}
                   </Text>
@@ -191,8 +211,10 @@ export function HotSheet(props: HotSheetProps) {
 /** Says whose buys they are: a sample of public trades is never counted like people on Thermal. */
 function tokenRows({ hot, source }: Heat): Omit<TokenRowProps, 'onPress'>[] {
   const buyers = source === 'seeker-sample' ? copy.heat.sample.buyers : copy.heat.buyers
+  const most = Math.max(1, ...hot.map((t) => t.buyers))
   return hot.map((t) => ({
     ...t,
+    heat: 0.15 + 0.75 * (t.buyers / most),
     detail: [buyers(t.buyers), t.holding != null && copy.heat.holding(t.holding), t.trend].filter(Boolean).join(' · '),
   }))
 }
@@ -207,10 +229,23 @@ const styles = StyleSheet.create({
   shadow: { ...elevation.sheet, borderRadius: radius.sheet },
   handle: { backgroundColor: colors.ink3, width: 40 },
   content: { paddingBottom: spacing.giant, paddingHorizontal: screenPadding },
-  header: { gap: spacing.sm, paddingBottom: spacing.sm },
-  title: { ...typography.title, color: colors.ink },
-  section: { ...typography.headline, color: colors.ink },
+  header: { gap: spacing.md, paddingBottom: spacing.sm },
+  top: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row', marginBottom: 2 },
+  title: { ...typography.heading, color: colors.ink, flex: 1 },
+  section: { ...typography.heading, color: colors.ink, fontSize: 24, lineHeight: 28 },
   subtitle: { ...typography.caption, color: colors.ink2 },
-  chips: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap' },
+  scopes: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row' },
+  join: {
+    alignItems: 'center',
+    borderColor: colors.hairline,
+    borderRadius: radius.chip,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    minHeight: touch.chip + 8,
+    paddingHorizontal: spacing.md,
+  },
+  joinLabel: { ...typography.body, color: colors.ink },
+  pressed: { opacity: 0.6 },
+  more: { gap: 2, paddingTop: spacing.sm },
   footer: { ...typography.caption, color: colors.ink2, paddingTop: spacing.lg },
 })

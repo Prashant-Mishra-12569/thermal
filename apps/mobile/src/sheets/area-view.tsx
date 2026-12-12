@@ -10,7 +10,7 @@ import { useApp } from '@/src/state/app-store'
 import { colors, screenPadding, spacing, touch } from '@/src/theme/tokens'
 import { fonts, typography } from '@/src/theme/typography'
 import { HeatRidge } from './heat-ridge'
-import { WindowChips } from './window-chips'
+import { WindowPicker } from './window-picker'
 
 export interface AreaViewProps {
   cell: HeatCell
@@ -59,7 +59,7 @@ export function AreaView({ cell, cells, onBack, onNext }: AreaViewProps) {
         <Count label={copy.area.people} value={String(cell.people)} />
         <Count label={copy.area.bought[window]} value={cell.buyers === null ? null : String(cell.buyers)} />
       </View>
-      <WindowChips />
+      <WindowPicker />
       {onNext && cells.length > 1 ? <Button label={copy.area.next} onPress={onNext} variant="secondary" /> : null}
       <Text style={styles.caption}>{copy.area.groups}</Text>
     </BottomSheetScrollView>

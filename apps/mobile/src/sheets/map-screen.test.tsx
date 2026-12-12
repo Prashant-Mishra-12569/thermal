@@ -10,6 +10,7 @@ import { copy } from '@/src/copy/strings'
 import { useSaved } from '@/src/saved/store'
 import { useApp } from '@/src/state/app-store'
 import { snapToIndex } from '@/src/test/bottom-sheet'
+import { camera } from '@/src/test/map'
 import { colors } from '@/src/theme/tokens'
 
 vi.mock('@maplibre/maplibre-react-native', async () => (await import('@/src/test/map')).mapMock)
@@ -62,7 +63,7 @@ async function open() {
       return act(async () => map().props.onPress({ nativeEvent: { lngLat } }))
     },
     zoomTo: async (zoom: number) => {
-      await act(async () => map().props.onRegionDidChange({ nativeEvent: { zoom, pitch: 0 } }))
+      await act(async () => map().props.onRegionDidChange({ nativeEvent: { center: [0, 0], zoom, pitch: 0 } }))
       await settle()
     },
     drawn: () => screen.getByTestId('source-heat').props.data.features.length as number,
@@ -191,13 +192,43 @@ describe('touching a hexagon', () => {
   })
 })
 
+describe('back to my area', () => {
+  const moveTo = (screen: Awaited<ReturnType<typeof open>>['screen'], center: number[], zoom: number) =>
+    act(async () => screen.getByTestId('map').props.onRegionDidChange({ nativeEvent: { center, zoom, pitch: 45 } }))
+  const flights = () => [...camera.flyTo.mock.calls, ...camera.jumpTo.mock.calls].map(([to]) => to)
+  const home = cellToLatLng(HOME).toReversed()
+
+  it('flies home from anywhere, and closer when already there', async () => {
+    const { screen } = await open()
+    await act(async () => screen.getByTestId('map').props.onDidFinishLoadingStyle())
+    await moveTo(screen, [0, 0], 4)
+    camera.flyTo.mockClear()
+    camera.jumpTo.mockClear()
+    const button = screen.getByRole('button', { name: copy.heat.locate.shared })
+    await fireEvent.press(button)
+    expect(flights()).toEqual([expect.objectContaining({ center: home, zoom: 9.5 })])
+    await moveTo(screen, home, 9.5)
+    await fireEvent.press(button)
+    expect(flights().at(-1)).toMatchObject({ center: home, zoom: 12 })
+  })
+
+  it('says which city it goes to, and asks for the area when there is none', async () => {
+    useApp.setState({ area: { source: 'city', cell: HOME, name: 'Goa' } })
+    const { screen } = await open()
+    expect(screen.getByRole('button', { name: 'Back to Goa' })).toBeTruthy()
+    await act(async () => useApp.setState({ area: null }))
+    await fireEvent.press(screen.getByRole('button', { name: copy.heat.locate.none }))
+    expect(nav.router.push).toHaveBeenCalledWith('/location')
+  })
+})
+
 describe('where the numbers come from', () => {
   beforeEach(() => useApp.setState({ scope: 'all' }))
 
   it('says it is a sample, and never that these people are on Thermal or nearby', async () => {
     fake.heat.mockResolvedValue(SAMPLE)
     const { screen } = await open()
-    expect(screen.getByText("From a sample of 150 Seeker owners' public trades")).toBeTruthy()
+    expect(screen.getByText('Public trades of 150 sampled Seeker owners')).toBeTruthy()
     expect(screen.getByText(copy.heat.sample.note)).toBeTruthy()
     expect(screen.getByText(`11 in the sample · ${copy.heat.trend.up}`)).toBeTruthy()
     for (const claim of [copy.heat.footer, copy.heat.title, /verified/i, /\d (people|person)/, /\d buyers/]) {
@@ -208,7 +239,7 @@ describe('where the numbers come from', () => {
   it('also when the sample has nothing to show, or the server leaves out its size', async () => {
     fake.heat.mockResolvedValue({ ...SAMPLE, hot: [], sampleSize: undefined })
     const { screen } = await open()
-    expect(screen.getByText("From a sample of Seeker owners' public trades")).toBeTruthy()
+    expect(screen.getByText('Public trades of sampled Seeker owners')).toBeTruthy()
     expect(screen.getByText(copy.heat.sample.empty)).toBeTruthy()
     expect(screen.queryByText(copy.heat.allEmpty.body)).toBeNull()
   })

@@ -1,15 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { formatPct } from '@thermal/shared/format'
+import { formatPct, formatPrice } from '@thermal/shared/format'
 import * as Haptics from 'expo-haptics'
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Keyboard, Linking, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Balances, Order, PayToken } from '@/src/api/schemas'
 import { formatAmount, formatUsd, parseUsd, PRESETS } from '@/src/buy/amount'
 import { isExpired, PAY_MINTS, type BuyResult, type BuyStep, type Quote, type StopReason } from '@/src/buy/buy'
 import { BuyFailed, BuySuccess, BuyUnsure } from '@/src/buy/outcome'
 import { REFRESH_MS, useBalances, useQuote, useSettled } from '@/src/buy/use-quote'
-import { Banner, Button, Chip, HoldButton, Screen, Skeleton } from '@/src/components'
+import { Banner, Button, HoldButton, Screen, Segmented, Skeleton, TokenIcon } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { links } from '@/src/links'
 import { BackButton } from '@/src/nav/back-button'
@@ -170,9 +170,17 @@ function Buy({ mint }: { mint: string }) {
   return (
     <Screen actions={actions()}>
       <BackButton disabled={step !== null} />
-      <Text accessibilityRole="header" style={styles.title}>
-        {copy.buy.title(label)}
-      </Text>
+      <View style={styles.head}>
+        <TokenIcon image={token.data?.token.image ?? null} label={label} mint={mint} on="paper" size={52} />
+        <View style={styles.words}>
+          <Text accessibilityRole="header" numberOfLines={2} style={styles.title}>
+            {copy.buy.title(label)}
+          </Text>
+          {token.data?.token.price == null ? null : (
+            <Text style={styles.price}>{formatPrice(token.data.token.price)}</Text>
+          )}
+        </View>
+      </View>
       {address === undefined ? <Banner message={copy.buy.connect} /> : null}
       {result?.status === 'stopped' ? (
         <Banner
@@ -183,16 +191,27 @@ function Buy({ mint }: { mint: string }) {
       ) : null}
 
       <Text style={styles.section}>{copy.buy.payWith}</Text>
-      <View style={styles.chips}>
-        {payOptions.map((p) => (
-          <Chip
-            disabled={step !== null}
-            key={p}
-            label={[p, balanceOf(p, balances)].filter(Boolean).join(' ')}
-            onPress={() => change(() => setPay(p))}
-            selected={payWith === p}
-          />
-        ))}
+      <View style={styles.pays}>
+        {payOptions.map((p) => {
+          const selected = payWith === p
+          const balance = balanceOf(p, balances)
+          return (
+            <Pressable
+              accessibilityLabel={[p, balance].filter(Boolean).join(' ')}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: step !== null, selected }}
+              disabled={step !== null}
+              key={p}
+              onPress={() => change(() => setPay(p))}
+              style={[styles.pay, selected && styles.picked]}
+            >
+              <Text style={styles.symbol}>{p}</Text>
+              <Text numberOfLines={1} style={styles.balance}>
+                {balance === null ? ' ' : copy.buy.have(balance)}
+              </Text>
+            </Pressable>
+          )
+        })}
       </View>
 
       <Text style={styles.section}>{copy.buy.howMuch}</Text>
@@ -212,23 +231,16 @@ function Buy({ mint }: { mint: string }) {
       ) : (
         <Text style={styles.amount}>{formatUsd(preset)}</Text>
       )}
-      <View style={styles.chips}>
-        {PRESETS.map((p) => (
-          <Chip
-            disabled={step !== null}
-            key={p}
-            label={formatUsd(p)}
-            onPress={() => change(() => setPreset(p))}
-            selected={preset === p}
-          />
-        ))}
-        <Chip
-          disabled={step !== null}
-          label={copy.buy.custom}
-          onPress={() => change(() => setPreset(null))}
-          selected={preset === null}
-        />
-      </View>
+      <Segmented<number | 'custom'>
+        disabled={step !== null}
+        even
+        onChange={(picked) => change(() => setPreset(picked === 'custom' ? null : picked))}
+        options={[
+          ...PRESETS.map((p) => ({ value: p, label: formatUsd(p) })),
+          { value: 'custom', label: copy.buy.custom },
+        ]}
+        value={preset ?? 'custom'}
+      />
       {amount.error && amount.error !== 'empty' ? (
         <Banner message={copy.buy.amount[amount.error]} tone="caution" />
       ) : null}
@@ -324,10 +336,25 @@ function wayForward(reason: StopReason, signIn: () => void) {
 }
 
 const styles = StyleSheet.create({
-  title: { ...typography.title, color: colors.ink },
+  head: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
+  words: { flex: 1 },
+  title: { ...typography.heading, color: colors.ink },
+  price: { ...numeric('body'), color: colors.ink2 },
+  pays: { flexDirection: 'row', gap: spacing.sm },
+  pay: {
+    backgroundColor: colors.surface,
+    borderColor: colors.hairline,
+    borderRadius: radius.button,
+    borderWidth: 2,
+    flex: 1,
+    minHeight: touch.button,
+    padding: spacing.md,
+  },
+  picked: { borderColor: colors.ink },
+  symbol: { ...typography.headline, color: colors.ink },
+  balance: { ...typography.caption, color: colors.ink2 },
   section: { ...typography.headline, color: colors.ink, marginTop: spacing.sm },
-  chips: { columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap' },
-  amount: { color: colors.ink, fontFamily: fonts.mono, fontSize: 44, lineHeight: 56, textAlign: 'center' },
+  amount: { color: colors.ink, fontFamily: fonts.mono, fontSize: 56, lineHeight: 72, textAlign: 'center' },
   input: { borderBottomColor: colors.ink2, borderBottomWidth: 1, lineHeight: undefined, minHeight: touch.button },
   card: {
     ...elevation.card,

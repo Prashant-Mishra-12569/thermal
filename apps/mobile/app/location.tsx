@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, Text } from 'react-native'
-import { Banner, Button, HexCluster, Screen } from '@/src/components'
+import { Banner, Button, Honeycomb, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { getMyCell } from '@/src/location/cell'
 import { useApp } from '@/src/state/app-store'
@@ -41,7 +41,7 @@ export default function LocationPrimer() {
         </>
       }
     >
-      <HexCluster variant={2} />
+      <Honeycomb seat="you" />
       <Text accessibilityRole="header" style={styles.title}>
         {copy.location.title}
       </Text>

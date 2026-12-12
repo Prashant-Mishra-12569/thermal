@@ -1,15 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { StyleSheet, Text, View } from 'react-native'
-import { Banner, Button, Mark, Screen, Skeleton } from '@/src/components'
+import { StyleSheet, Text } from 'react-native'
+import { Banner, Button, Honeycomb, Screen, Skeleton } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { BackButton } from '@/src/nav/back-button'
 import { readRoomCode } from '@/src/rooms/code'
+import { Ticket } from '@/src/rooms/ticket'
 import { showEnd } from '@/src/rooms/time'
 import { useRoom } from '@/src/rooms/use-room'
 import { useRoomActions } from '@/src/rooms/use-room-actions'
 import { useApp } from '@/src/state/app-store'
 import { useNow } from '@/src/state/use-now'
-import { colors, spacing } from '@/src/theme/tokens'
+import { colors } from '@/src/theme/tokens'
 import { typography } from '@/src/theme/typography'
 
 /**
@@ -52,7 +53,7 @@ export default function Invitation() {
         }
       >
         <BackButton />
-        <Mark size={72} />
+        <Honeycomb seat="empty" />
         <Text accessibilityRole="header" style={styles.title}>
           {copy.rooms.joinTitle}
         </Text>
@@ -76,25 +77,21 @@ export default function Invitation() {
       }
     >
       <BackButton disabled={busy} />
-      <Mark size={72} />
       {error && !room ? <Banner message={error.message} tone="caution" /> : null}
-      {isPending ? <Skeleton height={44} width={220} /> : null}
+      {isPending ? <Skeleton borderRadius={28} height={280} /> : null}
       {room ? (
         <>
-          <View>
-            <Text style={styles.lead}>{copy.rooms.invited}</Text>
-            <Text accessibilityRole="header" style={styles.title}>
-              {room.name}
-            </Text>
-          </View>
-          <View>
-            <Text style={styles.body}>{copy.rooms.people(room.members)}</Text>
-            <Text style={styles.body}>{copy.rooms.endsAt(showEnd(room.endsAt, now))}</Text>
-          </View>
+          <Text style={styles.title}>{copy.rooms.invited}</Text>
+          <Ticket
+            lines={[copy.rooms.people(room.members), copy.rooms.endsAt(showEnd(room.endsAt, now))]}
+            lit={room.members ?? 1}
+            title={room.name}
+          >
+            <Text style={styles.body}>{copy.rooms.privacy}</Text>
+          </Ticket>
           {problem ? <Banner message={problem} tone="caution" /> : null}
           {ghost ? <Banner message={copy.rooms.ghost} /> : null}
           {mine && mine.id !== room.id ? <Banner message={copy.rooms.switching(mine.name)} /> : null}
-          <Text style={[styles.body, styles.privacy]}>{copy.rooms.privacy}</Text>
         </>
       ) : null}
     </Screen>
@@ -105,5 +102,4 @@ const styles = StyleSheet.create({
   title: { ...typography.display, color: colors.ink },
   lead: { ...typography.lead, color: colors.ink2 },
   body: { ...typography.body, color: colors.ink2 },
-  privacy: { marginTop: spacing.lg },
 })

@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router'
 import { StyleSheet, Text } from 'react-native'
-import { Button, Mark, Screen } from '@/src/components'
+import { Button, Honeycomb, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { useApp } from '@/src/state/app-store'
 import { colors, spacing } from '@/src/theme/tokens'
@@ -17,7 +17,7 @@ export default function Welcome() {
   const tier = useApp((s) => s.session?.tier) ?? 'explorer'
   return (
     <Screen actions={<Button label={copy.welcome.showMap} onPress={() => router.dismissTo('/map')} />}>
-      <Mark size={96} />
+      <Honeycomb seat={tier} />
       <Text accessibilityRole="header" style={styles.title}>
         {copy.welcome[tier]}
       </Text>

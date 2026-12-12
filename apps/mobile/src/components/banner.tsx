@@ -1,7 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { colors, radius, spacing, touch } from '@/src/theme/tokens'
-import { typography } from '@/src/theme/typography'
+import { fonts, typography } from '@/src/theme/typography'
 import { ToneIcon, type Tone } from './tone-icon'
+
+/** Size of the icon. */
+const ICON = 20
 
 export interface BannerProps {
   message: string
@@ -31,7 +34,9 @@ export function Banner({ message, tone = 'info', action, testID }: BannerProps) 
           onPress={action.onPress}
           style={({ pressed }) => [styles.action, pressed && styles.pressed]}
         >
-          <Text style={styles.actionLabel}>{action.label}</Text>
+          <View style={styles.pill}>
+            <Text style={styles.actionLabel}>{action.label}</Text>
+          </View>
         </Pressable>
       ) : null}
     </View>
@@ -39,36 +44,31 @@ export function Banner({ message, tone = 'info', action, testID }: BannerProps) 
 }
 
 const styles = StyleSheet.create({
-  // Wraps, so a long message and its action never squeeze each other at large text sizes.
   banner: {
-    alignItems: 'center',
     backgroundColor: colors.surface,
     borderColor: colors.hairline,
     borderRadius: radius.button,
     borderWidth: 1,
-    columnGap: spacing.sm,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    paddingHorizontal: spacing.lg,
+    padding: spacing.md,
   },
-  notice: {
-    alignItems: 'center',
-    flexBasis: 200,
-    flexDirection: 'row',
-    flexGrow: 1,
-    flexShrink: 1,
-    gap: spacing.md,
-    paddingVertical: spacing.md,
-  },
+  notice: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.md },
   message: { ...typography.body, color: colors.ink, flexShrink: 1 },
+  // Lines up with the words. The pill is smaller than the area that reacts to a touch.
   action: {
-    alignItems: 'center',
+    alignSelf: 'flex-start',
     justifyContent: 'center',
+    marginBottom: -spacing.xs,
+    marginLeft: ICON + spacing.md,
     minHeight: touch.min,
     minWidth: touch.min,
-    paddingHorizontal: spacing.sm,
   },
-  actionLabel: { ...typography.headline, color: colors.ink, textDecorationLine: 'underline' },
+  pill: {
+    borderColor: colors.ink,
+    borderRadius: radius.chip,
+    borderWidth: 1.5,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+  },
+  actionLabel: { ...typography.body, color: colors.ink, fontFamily: fonts.semibold },
   pressed: { opacity: 0.6 },
 })

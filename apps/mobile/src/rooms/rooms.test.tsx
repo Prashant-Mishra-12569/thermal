@@ -141,14 +141,19 @@ describe('my room', () => {
     expect(useApp.getState()).toMatchObject({ room: null, scope: 'near' })
   })
 
-  it('opens a typed code, and explains a wrong one', async () => {
+  it('opens a code as soon as all six are typed, and drops what a code never has', async () => {
     const view = await open(<RoomScreen />)
     const input = view.getByLabelText(copy.rooms.codeLabel)
-    await fireEvent.changeText(input, 'abc')
-    await press(view.getByRole('button', { name: copy.common.continue }))
-    expect(view.getByText(copy.rooms.badCode)).toBeTruthy()
-    await fireEvent.changeText(input, 'abc 234')
-    await press(view.getByRole('button', { name: copy.common.continue }))
+    await fireEvent.changeText(input, 'ab0o1c')
+    expect(input.props.value).toBe('ABC')
+    expect(nav.router.push).not.toHaveBeenCalled()
+    await fireEvent.changeText(input, 'abc234')
+    expect(nav.router.push).toHaveBeenCalledExactlyOnceWith({ pathname: '/r/[code]', params: { code: 'ABC234' } })
+  })
+
+  it('takes a pasted link', async () => {
+    const view = await open(<RoomScreen />)
+    await fireEvent.changeText(view.getByLabelText(copy.rooms.codeLabel), ROOM.joinUrl)
     expect(nav.router.push).toHaveBeenCalledWith({ pathname: '/r/[code]', params: { code: 'ABC234' } })
   })
 })

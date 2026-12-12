@@ -5,9 +5,8 @@ import type { Room } from '@/src/api/schemas'
 import { Banner, Button, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { BackButton } from '@/src/nav/back-button'
-import { readRoomCode } from '@/src/rooms/code'
-import { RoomCard } from '@/src/rooms/room-card'
 import { RoomCodeInput } from '@/src/rooms/room-code-input'
+import { RoomPass, Ticket } from '@/src/rooms/ticket'
 import { showEnd } from '@/src/rooms/time'
 import { useRoom } from '@/src/rooms/use-room'
 import { useRoomActions } from '@/src/rooms/use-room-actions'
@@ -48,37 +47,27 @@ function SignInFirst() {
 function NoRoom() {
   const router = useRouter()
   const [typed, setTyped] = useState('')
-  const [bad, setBad] = useState(false)
-
   // The next screen shows which room it is before anything happens.
-  const open = () => {
-    const code = readRoomCode(typed)
-    setBad(code === null)
-    if (code) router.push({ pathname: '/r/[code]', params: { code } })
-  }
+  const open = (code: string) => router.push({ pathname: '/r/[code]', params: { code } })
 
   return (
-    <Screen>
+    <Screen
+      actions={
+        <>
+          <Button label={copy.rooms.scan} onPress={() => router.push('/scan')} />
+          <Button label={copy.rooms.start} onPress={() => router.push('/new-room')} variant="secondary" />
+        </>
+      }
+    >
       <BackButton />
       <Text accessibilityRole="header" style={styles.title}>
         {copy.rooms.joinTitle}
       </Text>
       <Text style={styles.lead}>{copy.rooms.joinBody}</Text>
-      <Button label={copy.rooms.scan} onPress={() => router.push('/scan')} style={styles.first} />
-      <Text style={styles.or}>{copy.rooms.or}</Text>
-      <RoomCodeInput
-        onChange={(text) => {
-          setTyped(text)
-          setBad(false)
-        }}
-        onSubmit={open}
-        value={typed}
-      />
-      {bad ? <Banner message={copy.rooms.badCode} tone="caution" /> : null}
-      <Button disabled={typed.trim() === ''} label={copy.common.continue} onPress={open} variant="secondary" />
-      <View style={styles.host}>
-        <Text style={styles.headline}>{copy.rooms.hosting}</Text>
-        <Button label={copy.rooms.start} onPress={() => router.push('/new-room')} variant="secondary" />
+      <View style={styles.code}>
+        <Text style={styles.headline}>{copy.rooms.typeCode}</Text>
+        <RoomCodeInput onChange={setTyped} onComplete={open} value={typed} />
+        <Text style={styles.body}>{copy.rooms.codeHint}</Text>
       </View>
     </Screen>
   )
@@ -109,16 +98,15 @@ function MyRoom({ room }: { room: Room }) {
       }
     >
       <BackButton />
-      <Text accessibilityRole="header" style={styles.title}>
-        {room.name}
-      </Text>
-      <View>
-        <Text style={styles.body}>{copy.rooms.people(room.members)}</Text>
-        <Text style={styles.body}>{copy.rooms.endsAt(showEnd(room.endsAt, now))}</Text>
-      </View>
       {problem ? <Banner message={problem} tone="caution" /> : null}
       {ghost ? <Banner message={copy.rooms.ghost} /> : null}
-      <RoomCard room={room} />
+      <Ticket
+        lines={[copy.rooms.people(room.members), copy.rooms.endsAt(showEnd(room.endsAt, now))]}
+        lit={room.members ?? 1}
+        title={room.name}
+      >
+        <RoomPass room={room} />
+      </Ticket>
       <Text style={styles.body}>{copy.rooms.privacy}</Text>
       <Button label={copy.rooms.leave} loading={busy} onPress={() => void leave(room)} variant="text" />
     </Screen>
@@ -130,7 +118,5 @@ const styles = StyleSheet.create({
   lead: { ...typography.lead, color: colors.ink2 },
   body: { ...typography.body, color: colors.ink2 },
   headline: { ...typography.headline, color: colors.ink },
-  first: { marginTop: spacing.md },
-  or: { ...typography.body, color: colors.ink2, marginTop: spacing.md },
-  host: { gap: spacing.md, marginTop: spacing.huge },
+  code: { gap: spacing.md, marginTop: spacing.xxl },
 })

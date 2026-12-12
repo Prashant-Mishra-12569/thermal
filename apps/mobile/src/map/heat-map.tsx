@@ -1,5 +1,5 @@
 import { Camera, GeoJSONSource, Layer, Map, type CameraRef } from '@maplibre/maplibre-react-native'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { StyleSheet } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import type { HeatCell } from '@/src/api/schemas'
@@ -11,9 +11,19 @@ import { useGrowth } from './use-growth'
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
 /** Wide enough to show people spread across a city, not only one neighbourhood. */
 export const HOME_ZOOM = 9.5
+/** About the size of the own area. */
+const CLOSE_ZOOM = 12
+/** Moved less than this is still "there". */
+const THERE_DP = 48
 const WORLD = { center: [60, 20] as [number, number], zoom: 2, pitch: 0 }
 
+export interface HeatMapHandle {
+  /** Back to the own area. Once more: closer. */
+  goHome(): void
+}
+
 export interface HeatMapProps {
+  ref?: Ref<HeatMapHandle>
   /** H3 cell the map looks at. Null shows the world. */
   cell: string | null
   /** Show the dot only for the user's own rough area. */
@@ -27,6 +37,8 @@ export interface HeatMapProps {
   sheetPeek: number
   sheetHalf: number
   onZoom: (zoom: number) => void
+  /** Whether the map is over the place `goHome` leads to. */
+  onThere: (there: boolean) => void
   /** Someone who has been here before: start at home, without the long flight. */
   returning: boolean
   /** The map is in front of everything else. */
@@ -34,10 +46,11 @@ export interface HeatMapProps {
 }
 
 export function HeatMap(props: HeatMapProps) {
-  const { cell, showYou, cells, selected, onSelect, sheetPeek, sheetHalf, onZoom, returning, awake } = props
+  const { ref, cell, showYou, cells, selected, onSelect, sheetPeek, sheetHalf, onZoom, onThere, returning, awake } =
+    props
   const camera = useRef<CameraRef>(null)
   const arrivedOnce = useRef(false)
-  const seen = useRef<{ zoom: number; pitch: number }>(WORLD)
+  const seen = useRef<{ center: readonly number[]; zoom: number; pitch: number }>(WORLD)
   const still = useReducedMotion()
   // A move asked for before the map has its style is lost. Not "map loaded": without a network that never comes.
   const [loaded, setLoaded] = useState(false)
@@ -61,6 +74,15 @@ export function HeatMap(props: HeatMapProps) {
     () => ({ padding, ...(center ? { center, zoom: HOME_ZOOM, pitch: motion.mapIntro.to.pitch } : WORLD) }),
     [center, padding],
   )
+
+  useImperativeHandle(ref, () => ({
+    goHome() {
+      const close = center !== null && isOver(seen.current, center) && Math.abs(seen.current.zoom - HOME_ZOOM) < 0.3
+      const target = close ? { ...home, zoom: CLOSE_ZOOM } : home
+      if (still) camera.current?.jumpTo(target)
+      else camera.current?.flyTo({ ...target, duration: motion.mapHome })
+    },
+  }))
 
   useEffect(() => {
     if (!loaded) return
@@ -86,15 +108,16 @@ export function HeatMap(props: HeatMapProps) {
   return (
     <Map
       attribution
-      attributionPosition={{ bottom: sheetPeek + 8, right: 8 }}
+      attributionPosition={{ bottom: sheetPeek + 8, left: 8 }}
       compass={false}
       logo={false}
       mapStyle={STYLE_URL}
       onDidFinishLoadingStyle={() => setLoaded(true)}
       onPress={({ nativeEvent: { lngLat } }) => onSelect(cellAt({ lngLat, ...seen.current }, shown)?.id ?? null)}
-      onRegionDidChange={({ nativeEvent: { zoom, pitch } }) => {
-        seen.current = { zoom, pitch }
+      onRegionDidChange={({ nativeEvent: { center: middle, zoom, pitch } }) => {
+        seen.current = { center: middle, zoom, pitch }
         onZoom(zoom)
+        onThere(isOver(seen.current, center ?? WORLD.center))
       }}
       style={StyleSheet.absoluteFill}
       touchRotate={false}
@@ -111,12 +134,17 @@ export function HeatMap(props: HeatMapProps) {
       </GeoJSONSource>
       {showYou && center ? (
         <GeoJSONSource data={you} id="you">
+          {/* A soft halo, because it is a rough area and not a spot. */}
+          <Layer
+            id="you-halo"
+            paint={{ 'circle-color': colors.heat3, 'circle-opacity': 0.18, 'circle-radius': 26 }}
+            type="circle"
+          />
           <Layer
             id="you-dot"
             paint={{
               'circle-color': colors.heat3,
-              'circle-opacity': 0.4,
-              'circle-radius': 14,
+              'circle-radius': 7,
               'circle-stroke-color': colors.surface,
               'circle-stroke-width': 3,
             }}
@@ -126,4 +154,11 @@ export function HeatMap(props: HeatMapProps) {
       ) : null}
     </Map>
   )
+}
+
+/** Close enough on the screen, at whatever zoom. */
+function isOver({ center, zoom }: { center: readonly number[]; zoom: number }, place: readonly number[]): boolean {
+  const worldWidth = 512 * 2 ** zoom
+  const [x = 0, y = 0] = center.map((value, i) => ((value - place[i]!) / 360) * worldWidth)
+  return Math.hypot(x, y) < THERE_DP
 }

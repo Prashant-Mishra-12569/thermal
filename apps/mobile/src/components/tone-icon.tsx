@@ -24,6 +24,6 @@ export function ToneIcon({ tone }: { tone: Tone }) {
 }
 
 const styles = StyleSheet.create({
-  badge: { alignItems: 'center', borderRadius: radius.chip, height: 18, justifyContent: 'center', width: 18 },
+  badge: { alignItems: 'center', borderRadius: radius.chip, height: 20, justifyContent: 'center', width: 20 },
   glyph: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 14 },
 })

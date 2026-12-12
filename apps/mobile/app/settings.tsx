@@ -4,12 +4,14 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native'
 import type { MePatch } from '@/src/api'
-import { Banner, Button, Screen } from '@/src/components'
+import { Banner, Button, ListCard, ListRow, Nudge, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { links } from '@/src/links'
 import { forgetTiles } from '@/src/map/forget-tiles'
+import { BackButton } from '@/src/nav/back-button'
 import { api, tokens, wallet } from '@/src/services'
 import { AreaSize } from '@/src/settings/area-size'
+import { Badge } from '@/src/settings/badge'
 import { SkrFlair } from '@/src/settings/skr-flair'
 import { useApp } from '@/src/state/app-store'
 import { useMe } from '@/src/state/use-me'
@@ -19,12 +21,11 @@ import { typography } from '@/src/theme/typography'
 export default function Settings() {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { session, ghost, skr, area, areaRes, applyMe, signedOut, forgetEverything } = useApp()
+  const { session, ghost, skr, area, areaRes, room, applyMe, signedOut, forgetEverything } = useApp()
   useMe()
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const inCity = area?.source === 'city'
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -77,29 +78,45 @@ export default function Settings() {
       router.replace('/location')
     })
 
+  const short = session ? `${session.address.slice(0, 4)}…${session.address.slice(-4)}` : ''
   return (
     <Screen>
+      <BackButton />
       <Text accessibilityRole="header" style={styles.title}>
         {copy.settings.title}
       </Text>
       {notice ? <Banner message={notice} /> : null}
-      <View style={styles.card}>
-        {session ? (
-          <>
-            <View style={styles.tier}>
-              <Text style={styles.headline}>{copy.welcome[session.tier]}</Text>
-              {skr ? <SkrFlair /> : null}
+      {session ? (
+        <View style={styles.card}>
+          <View style={styles.who}>
+            <Badge tier={session.tier} />
+            <View style={styles.words}>
+              <Text style={styles.name}>{copy.welcome[session.tier]}</Text>
+              <View style={styles.tier}>
+                <Text style={styles.body}>{short}</Text>
+                {skr ? <SkrFlair /> : null}
+              </View>
             </View>
-            <Text style={styles.body}>{`${session.address.slice(0, 4)}…${session.address.slice(-4)}`}</Text>
-            {session.tier === 'explorer' ? <Text style={styles.body}>{copy.welcome.explorerBody}</Text> : null}
-          </>
-        ) : (
-          <>
-            <Text style={styles.body}>{copy.settings.signedOut}</Text>
-            <Button label={copy.connect.button} onPress={() => router.push('/connect')} />
-          </>
-        )}
-      </View>
+          </View>
+          {session.tier === 'explorer' ? <Text style={styles.body}>{copy.welcome.explorerBody}</Text> : null}
+        </View>
+      ) : (
+        <Nudge {...copy.heat.nudge.wallet} onPress={() => router.push('/connect')} />
+      )}
+      <ListCard>
+        <ListRow
+          onPress={() => router.push(area?.source === 'shared' ? '/city' : '/location')}
+          title={copy.settings.place}
+          value={area?.source === 'shared' ? copy.settings.shared : area?.name}
+        />
+        {session ? (
+          <ListRow
+            onPress={() => router.push('/room')}
+            title={copy.settings.room}
+            value={room?.name ?? copy.settings.noRoom}
+          />
+        ) : null}
+      </ListCard>
       {session ? (
         <View style={[styles.card, styles.row]}>
           <View style={styles.words}>
@@ -121,21 +138,21 @@ export default function Settings() {
           <AreaSize disabled={busy} onPick={(next) => void pickAreaRes(next)} value={areaRes} />
         </View>
       ) : null}
-      <Button
-        label={inCity ? copy.heat.shareArea : copy.settings.changeCity}
-        onPress={() => router.push(inCity ? '/location' : '/city')}
-        variant="secondary"
-      />
+      <ListCard>
+        <ListRow onPress={() => void Linking.openURL(links.privacy)} role="link" title={copy.settings.privacy} />
+        <ListRow onPress={() => void Linking.openURL(links.terms)} role="link" title={copy.settings.terms} />
+        <ListRow onPress={() => void Linking.openURL(links.coingeckoApi)} role="link" title={copy.settings.about} />
+      </ListCard>
       {session ? (
-        <Button
-          disabled={busy}
-          label={copy.settings.disconnect}
-          onPress={() => void disconnect()}
-          variant="secondary"
-        />
-      ) : null}
-      {session && !confirming ? (
-        <Button label={copy.settings.deleteData} onPress={() => setConfirming(true)} variant="text" />
+        <ListCard>
+          <ListRow disabled={busy} onPress={() => void disconnect()} title={copy.settings.disconnect} />
+          <ListRow
+            disabled={busy || confirming}
+            onPress={() => setConfirming(true)}
+            title={copy.settings.deleteData}
+            tone="danger"
+          />
+        </ListCard>
       ) : null}
       {session && confirming ? (
         <View style={styles.card}>
@@ -144,31 +161,26 @@ export default function Settings() {
           <Button label={copy.settings.keep} onPress={() => setConfirming(false)} variant="text" />
         </View>
       ) : null}
-      <Text accessibilityRole="link" onPress={() => void Linking.openURL(links.privacy)} style={styles.link}>
-        {copy.settings.privacy}
-      </Text>
-      <Text accessibilityRole="link" onPress={() => void Linking.openURL(links.coingeckoApi)} style={styles.link}>
-        {copy.settings.about}
-      </Text>
       <Text style={styles.caption}>{`Thermal ${Constants.expoConfig?.version ?? ''}`}</Text>
     </Screen>
   )
 }
 
 const styles = StyleSheet.create({
-  title: { ...typography.display, color: colors.ink },
+  title: { ...typography.display, color: colors.ink, marginBottom: spacing.xs },
   card: {
     ...elevation.card,
     backgroundColor: colors.surface,
     borderRadius: radius.card,
-    gap: spacing.sm,
+    gap: spacing.md,
     padding: spacing.lg,
   },
+  who: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
+  name: { ...typography.heading, color: colors.ink, fontSize: 26, lineHeight: 30 },
   row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
   words: { flex: 1, gap: spacing.xs },
   tier: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.xs },
   headline: { ...typography.headline, color: colors.ink },
   body: { ...typography.body, color: colors.ink2 },
-  link: { ...typography.body, color: colors.ink, paddingVertical: spacing.md, textDecorationLine: 'underline' },
-  caption: { ...typography.caption, color: colors.ink2 },
+  caption: { ...typography.caption, color: colors.ink2, paddingTop: spacing.sm, textAlign: 'center' },
 })

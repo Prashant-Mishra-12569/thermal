@@ -98,12 +98,14 @@ function Details({ data, label }: { data: TokenBundle; label: string }) {
   return (
     <>
       <View style={styles.header}>
-        <TokenIcon image={token.image} label={label} mint={token.mint} size={48} />
+        <TokenIcon image={token.image} label={label} mint={token.mint} on="paper" size={56} />
         <View style={styles.words}>
           <Text accessibilityRole="header" style={styles.symbol}>
             {label}
           </Text>
-          {token.name ? <Text style={styles.body}>{token.name}</Text> : null}
+          {token.name && token.name.toLowerCase() !== label.toLowerCase() ? (
+            <Text style={styles.body}>{token.name}</Text>
+          ) : null}
         </View>
         <Pill verdict={safety.verdict} />
       </View>

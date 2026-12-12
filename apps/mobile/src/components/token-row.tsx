@@ -13,11 +13,13 @@ export interface TokenRowProps {
   price: number | null
   change24h: number | null
   detail?: string
+  /** From 0 to 1: how many bought it, compared with the first on the list. */
+  heat?: number
   onPress: () => void
 }
 
 /** A value we don't have is left out, never filled in. */
-export function TokenRow({ mint, symbol, name, image, price, change24h, detail, onPress }: TokenRowProps) {
+export function TokenRow({ mint, symbol, name, image, price, change24h, detail, heat, onPress }: TokenRowProps) {
   const title = tokenLabel(mint, symbol)
   const change = change24h === null ? null : formatPct(change24h, { signed: true })
   const spoken = [title, name, detail, price === null ? null : formatPrice(price), change && `${change} in 24 hours`]
@@ -28,7 +30,7 @@ export function TokenRow({ mint, symbol, name, image, price, change24h, detail, 
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <TokenIcon image={image} label={title} mint={mint} />
+      <TokenIcon heat={heat} image={image} label={title} mint={mint} size={48} />
       <View style={styles.words}>
         <Text numberOfLines={1} style={styles.symbol}>
           {title}
@@ -46,7 +48,7 @@ export function TokenRow({ mint, symbol, name, image, price, change24h, detail, 
 }
 
 const styles = StyleSheet.create({
-  row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingVertical: spacing.sm },
+  row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: 68, paddingVertical: spacing.sm },
   pressed: { opacity: 0.6 },
   words: { flex: 1 },
   symbol: { ...typography.headline, color: colors.ink },
