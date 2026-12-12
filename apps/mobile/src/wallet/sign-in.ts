@@ -8,6 +8,7 @@ import { copy } from '@/src/copy/strings'
 import { WalletError, type ThermalWallet } from './types'
 
 const SIGNATURE_BYTES = 64
+const RETRY_DELAYS_MS = [500, 1500]
 
 export type SignInStep = 'preparing' | 'signing' | 'checking'
 
@@ -44,12 +45,30 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
     if (!output) return cancelled()
 
     onStep?.('checking')
-    const { token, tier, flairs } = await api.auth.verify({ input, output })
+    // The wallet answers a moment before we are back in front, and Android blocks the network until then.
+    await waitForForeground()
+    const { token, tier, flairs } = await verify(api, { input, output })
     await tokens.set(token)
     return { status: 'signed-in', address: output.account.address, tier, flairs }
   } catch (error) {
     return toResult(error)
   }
+}
+
+/**
+ * The network can take a moment to come back too, so try again when the server was never reached.
+ * Safe to repeat: the server accepts each sign-in only once, and nobody has to sign again.
+ */
+async function verify(api: SignInDeps['api'], body: { input: SignInInput; output: SignInOutput }) {
+  for (const delay of RETRY_DELAYS_MS) {
+    try {
+      return await api.auth.verify(body)
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === 'NETWORK')) throw error
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+  return api.auth.verify(body)
 }
 
 /** Null when the wallet cannot sign in this way. */

@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign as ed25519 } from 'node:crypto'
 import { getAddressDecoder } from '@solana/kit'
 import { createSignInMessage, verifyMessageSignature } from '@solana/wallet-standard-util'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApiClient } from '@/src/api/client'
 import type { SignInInput, SignInOutput } from '@/src/api/schemas'
 import { createTokenStore } from '@/src/api/token-store'
@@ -186,7 +186,7 @@ describe('signing a plain message instead', () => {
     expect((await run()).status).toBe('signed-in')
     expect(wallet.signIn).toHaveBeenCalledOnce()
     expect(wallet.signMessage).toHaveBeenCalledOnce()
-    expect(waitForForeground).toHaveBeenCalledTimes(2)
+    expect(waitForForeground).toHaveBeenCalledTimes(3)
   })
 
   it('fails when the wallet returns something too short to hold a signature', async () => {
@@ -253,6 +253,50 @@ describe('wallet problems', () => {
     const { run } = setup()
     const result = await run({ signIn: async () => Promise.reject(new Error('boom')) })
     expect(result).toEqual({ status: 'failed', code: 'failed', message: copy.signIn.walletProblem })
+  })
+})
+
+describe('right after the wallet closes', () => {
+  afterEach(() => void vi.useRealTimers())
+
+  it('sends nothing until our app is back in front, because Android blocks the network before that', async () => {
+    const { run, waitForForeground } = setup()
+    let comeBack = (_: boolean) => {}
+    waitForForeground.mockReturnValueOnce(new Promise((resolve) => (comeBack = resolve)))
+    const result = run()
+    await vi.waitFor(() => expect(waitForForeground).toHaveBeenCalledOnce())
+    expect(server.state.verified).toHaveLength(0)
+    comeBack(true)
+    expect((await result).status).toBe('signed-in')
+  })
+
+  it('tries again when the network is not back yet, without asking for another signature', async () => {
+    vi.useFakeTimers()
+    const { wallet, run } = setup()
+    const real = server.send.getMockImplementation()!
+    let drops = 2
+    server.send.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/verify') && drops-- > 0) throw new TypeError('Network request failed')
+      return real(url, init)
+    })
+    const result = run()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect((await result).status).toBe('signed-in')
+    expect(wallet.signIn).toHaveBeenCalledOnce()
+  })
+
+  it('gives up with plain words when the network stays away', async () => {
+    vi.useFakeTimers()
+    const { run } = setup()
+    const real = server.send.getMockImplementation()!
+    server.send.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/verify')) throw new TypeError('Network request failed')
+      return real(url, init)
+    })
+    const result = run()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await result).toEqual({ status: 'failed', code: 'NETWORK', message: copy.errors.unreachable })
+    expect(stored).toBeNull()
   })
 })
 
