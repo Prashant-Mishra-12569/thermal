@@ -45,19 +45,25 @@ const tokens = new Map()
 
 async function showLive() {
   const heat = await fetchJson('/heat?scope=all&window=7d')
-  const hot = heat.hot.filter((t) => t.symbol).slice(0, 9)
+  const hot = heat.hot.filter((t) => t.symbol).slice(0, 8)
   if (!hot.length) return
   const [first] = hot
   const sample = heat.source === 'seeker-sample'
 
   const sentence = $('#live-sentence')
-  const strong = (text) => make('em', {}, String(text))
+  // The live numbers sit in hexagons, like on the map.
+  const number = (n, h) => {
+    const svg = make('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' })
+    const color = heatColor(h)
+    svg.append(shape('polygon', { points: points(50, 50, 45), fill: color, stroke: color, 'stroke-width': 8, 'stroke-linejoin': 'round' }))
+    return make('span', { class: 'live-number' }, svg, make('b', {}, String(n)))
+  }
   sentence.replaceChildren(
     'This week ',
-    strong(first.buyers),
+    number(first.buyers, 0.95),
     sample ? ` of ${heat.sampleSize} Seeker owners bought ` : ' people on Thermal bought ',
-    strong(first.symbol),
-    ...(typeof first.holding === 'number' ? ['. ', strong(first.holding), ' still hold it.'] : ['.']),
+    first.symbol,
+    ...(typeof first.holding === 'number' ? ['. ', number(first.holding, 0.55), ' still hold it.'] : ['.']),
   )
   $('#live-source').textContent =
     (sample ? 'A random sample of Seeker owners, counted from their public trades. ' : 'Verified people on Thermal. ') +
@@ -68,11 +74,13 @@ async function showLive() {
     ...hot.map((token) => {
       tokens.set(token.mint, token)
       const h = token.buyers / most
-      const size = 74 + 92 * Math.sqrt(h)
+      const size = Math.min(1, innerWidth / 1300 + 0.3) * (78 + 122 * Math.sqrt(h))
       const tile = make('button', { type: 'button', class: 'bloom', onclick: () => pick(token.mint, true) })
       tile.style.setProperty('--size', `${size}px`)
+      // Long names get smaller, so they stay inside.
+      tile.style.setProperty('--word', `${Math.min(size * 0.17, (size * 1.25) / token.symbol.length)}px`)
       const svg = make('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' })
-      const color = heatColor(0.2 + 0.75 * h)
+      const color = heatColor(0.2 + 0.75 * h ** 0.6)
       svg.append(shape('polygon', { points: points(50, 50, 46), fill: color, stroke: color, 'stroke-width': 7, 'stroke-linejoin': 'round' }))
       tile.append(svg, make('b', {}, token.symbol), make('span', {}, `${token.buyers} bought`))
       tile.setAttribute('aria-label', `${token.symbol}, ${token.buyers} bought it. Show its safety check`)

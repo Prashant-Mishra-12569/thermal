@@ -47,7 +47,8 @@ export function startField(canvas) {
     rows = Math.ceil(height / stepY) + 2
     heat = new Float32Array(cols * rows)
     next = new Float32Array(cols * rows)
-    if (still) for (let i = 0; i < 90; i++) step(i * 60, true)
+    // Warm from the first moment, as if it had been running for a while.
+    for (let i = 0; i < 110; i++) step(performance.now() - (110 - i) * 33, true)
     draw()
   }
 
@@ -68,9 +69,9 @@ export function startField(canvas) {
     const h = rows * stepY
     const t = time / 1000
     const calm = alone ? 1 : 0.45
-    warm(w * (0.62 + 0.2 * Math.sin(t * 0.21)), h * (0.3 + 0.16 * Math.cos(t * 0.27)), 0.05 * calm, r * 5)
-    warm(w * (0.28 + 0.2 * Math.cos(t * 0.17 + 2)), h * (0.22 + 0.14 * Math.sin(t * 0.23)), 0.034 * calm, r * 4)
-    warm(w * (0.82 + 0.12 * Math.sin(t * 0.19 + 4)), h * (0.74 + 0.16 * Math.cos(t * 0.15)), 0.04 * calm, r * 4.4)
+    warm(w * (0.62 + 0.2 * Math.sin(t * 0.21)), h * (0.3 + 0.16 * Math.cos(t * 0.27)), 0.075 * calm, r * 5.6)
+    warm(w * (0.28 + 0.2 * Math.cos(t * 0.17 + 2)), h * (0.22 + 0.14 * Math.sin(t * 0.23)), 0.05 * calm, r * 4.6)
+    warm(w * (0.82 + 0.12 * Math.sin(t * 0.19 + 4)), h * (0.74 + 0.16 * Math.cos(t * 0.15)), 0.06 * calm, r * 5)
     if (pointer.power > 0.01) {
       warm(pointer.x, pointer.y, 0.16 * pointer.power, r * 4.2)
       pointer.power *= 0.965

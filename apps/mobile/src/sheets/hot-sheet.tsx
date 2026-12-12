@@ -217,7 +217,8 @@ function tokenRows({ hot, source }: Heat): Omit<TokenRowProps, 'onPress'>[] {
   return hot.map((t) => ({
     ...t,
     heat: 0.15 + 0.75 * (t.buyers / most),
-    detail: [buyers(t.buyers), t.holding != null && copy.heat.holding(t.holding), t.trend].filter(Boolean).join(' · '),
+    // Three facts do not fit on one line. What people did with it says more than the direction.
+    detail: [buyers(t.buyers), t.holding != null ? copy.heat.holding(t.holding) : t.trend].filter(Boolean).join(' · '),
   }))
 }
 

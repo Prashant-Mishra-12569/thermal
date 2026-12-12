@@ -33,7 +33,7 @@
   <div class="stage">
     <div class="say">
       <h1 class="serif">Feel the heat around you.</h1>
-      <p>Thermal is a calm map of what real Seeker owners near you are buying on Solana. Not what they post. What they buy.</p>
+      <p>Thermal is a calm map of what real Seeker owners near you are buying on Solana. Every glow is at least three verified people.</p>
       <div class="get">
         <a class="button" href="https://github.com/Prashant-Mishra-12569/thermal/releases/latest/download/thermal.apk">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M5.6 8.4 10 12.8l4.4-4.4M3.5 16.8h13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -55,21 +55,23 @@
 </section>
 
 <section id="safety" class="wide" hidden>
+  <div class="inspect">
+  <div>
   <h2 class="serif">Trouble breaks away before you read a word.</h2>
   <p class="intro">Every token is one hexagon with six sides. Sound sides stay solid. Problem sides run hot and come loose. Pick one: this is a real check, running now.</p>
   <div id="picker" role="group" aria-label="Choose a token"></div>
-  <div class="inspect">
+    <div id="verdict" aria-live="polite" aria-busy="false">
+      <h3 id="verdict-title" class="serif"></h3>
+      <p id="verdict-body"></p>
+      <ul id="reasons"></ul>
+    </div>
+  </div>
     <svg id="hexagon" viewBox="-250 -185 500 370" role="img" aria-label="The token as a hexagon. The text next to it says the same in words.">
       <defs>
         <radialGradient id="warm" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="146"><stop offset=".2" stop-color="#fff1dc"/><stop offset=".62" stop-color="#ffd29a"/><stop offset="1" stop-color="#ff9f5a"/></radialGradient>
         <radialGradient id="hot" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="162"><stop offset=".2" stop-color="#ffd29a"/><stop offset=".55" stop-color="#ff6a3d"/><stop offset="1" stop-color="#e8336b"/></radialGradient>
       </defs>
     </svg>
-    <div id="verdict" aria-live="polite" aria-busy="false">
-      <h3 id="verdict-title" class="serif"></h3>
-      <p id="verdict-body"></p>
-      <ul id="reasons"></ul>
-    </div>
   </div>
 </section>
 
