@@ -1,0 +1,28 @@
+/** Largest single buy, in USD. Enforced in the app and on the API. */
+export const MAX_BUY_USD = 100;
+
+/** Smallest buy that counts as a real choice, in USD. */
+export const MIN_QUALIFYING_USD = 5;
+
+/** A cell or token is shown only with at least this many distinct wallets. */
+export const K_ANON = 3;
+
+export class BuyLimitError extends Error {
+  readonly code: 'invalid_amount' | 'over_cap';
+
+  constructor(code: 'invalid_amount' | 'over_cap', message: string) {
+    super(message);
+    this.name = 'BuyLimitError';
+    this.code = code;
+  }
+}
+
+/** Throws BuyLimitError unless 0 < usd <= MAX_BUY_USD. */
+export function assertBuyWithinCap(usd: number): void {
+  if (!Number.isFinite(usd) || usd <= 0) {
+    throw new BuyLimitError('invalid_amount', 'Buy amount must be more than $0');
+  }
+  if (usd > MAX_BUY_USD) {
+    throw new BuyLimitError('over_cap', `Buy amount is over the $${MAX_BUY_USD} limit`);
+  }
+}
