@@ -37,7 +37,44 @@ export const meSchema = z.object({
 export const patchMeResponseSchema = z.object({ me: meSchema })
 export const okResponseSchema = z.object({ ok: z.literal(true) })
 
+const tokenFields = {
+  mint: z.string().min(1),
+  symbol: z.string().nullable(),
+  name: z.string().nullable(),
+  image: z.string().nullable(),
+  price: z.number().nullable(),
+  change24h: z.number().nullable(),
+}
+
+export const heatSchema = z.object({
+  // `h` is heat from 0 to 1. Buyers is null when there are fewer than 3.
+  cells: z.array(z.object({ id: z.string(), h: z.number(), people: z.number(), buyers: z.number().nullable() })),
+  hot: z.array(z.object({ ...tokenFields, buyers: z.number(), trend: z.string().nullable() })),
+  people: z.number().nullable(),
+  /** 'region' when it was too quiet nearby. */
+  area: z.enum(['near', 'region', 'all']),
+  updatedAt: z.number(),
+})
+
+export const trendingSchema = z.object({
+  pools: z.array(z.object({ ...tokenFields, pool: z.string(), liquidity: z.number().nullable() })),
+  updatedAt: z.number(),
+})
+
 export type Tier = z.infer<typeof tierSchema>
+export type Heat = z.infer<typeof heatSchema>
+export type HeatCell = Heat['cells'][number]
+export type HotToken = Heat['hot'][number]
+export type Trending = z.infer<typeof trendingSchema>
+export type HeatScope = 'near' | 'all'
+export type HeatWindow = '1h' | '24h' | '7d'
+export interface HeatQuery {
+  scope: HeatScope
+  window: HeatWindow
+  /** H3 cell at resolution 7. Needed for `near`. */
+  cell?: string
+  zoom: number
+}
 export type SignInInput = z.infer<typeof signInInputSchema>
 export type SignInSession = z.infer<typeof verifyResponseSchema>
 export type Me = z.infer<typeof meSchema>

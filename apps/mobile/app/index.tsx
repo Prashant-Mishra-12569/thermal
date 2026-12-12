@@ -1,27 +1,9 @@
-import { NetworkFeatureIndex } from '@/features/network/network-feature-index'
-import { AccountFeatureIndex } from '@/features/account/account-feature-index'
-import { AppConfig } from '@/constants/app-config'
-import { Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import React from 'react'
-import { appStyles } from '@/constants/app-styles'
+import { Redirect } from 'expo-router'
+import { useApp } from '@/src/state/app-store'
 
-export default function HomeScreen() {
-  return (
-    <SafeAreaView style={appStyles.screen}>
-      <View style={appStyles.stack}>
-        <Text style={appStyles.title}>App Config</Text>
-        <View style={appStyles.card}>
-          <Text>
-            Name <Text style={{ fontWeight: 'bold' }}>{AppConfig.identity.name}</Text>
-          </Text>
-          <Text>
-            URL <Text style={{ fontWeight: 'bold' }}>{AppConfig.identity.uri}</Text>
-          </Text>
-        </View>
-        <AccountFeatureIndex />
-        <NetworkFeatureIndex />
-      </View>
-    </SafeAreaView>
-  )
+export default function Index() {
+  const onboarded = useApp((s) => s.onboarded)
+  const hasArea = useApp((s) => s.area !== null)
+  if (!onboarded) return <Redirect href="/onboarding" />
+  return <Redirect href={hasArea ? '/map' : '/location'} />
 }

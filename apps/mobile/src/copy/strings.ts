@@ -32,6 +32,8 @@ export const copy = {
     title: "Show me what's hot nearby",
     body: 'Thermal uses your rough area, about the size of a neighbourhood, never your exact spot.',
     share: 'Share my rough area',
+    finding: 'Finding your area…',
+    unavailable: "We couldn't find your area. Turn on Location on your phone, or pick a city.",
     pickCity: 'Pick a city instead',
     denied: "No problem. Pick your city to look around. You won't appear on the map until you share your rough area.",
   },
@@ -40,7 +42,14 @@ export const copy = {
     title: 'Connect your wallet',
     body: "You'll sign a short message to prove it's you. It's free and doesn't move any money.",
     button: 'Connect wallet',
+    later: 'Look around first',
+    getWallet: 'Get Phantom',
     legal: 'By continuing you agree to our Privacy Policy.',
+  },
+
+  city: {
+    title: 'Pick a city',
+    body: "You can look around. You won't appear on the map.",
   },
 
   signIn: {
@@ -60,6 +69,10 @@ export const copy = {
     seeker: "You're a Verified Seeker ✦",
     wallet: "You're verified",
     explorer: "You're in as an Explorer",
+    seekerBody: 'Your Seeker Genesis Token checks out. Your buys count in full on the map.',
+    walletBody: 'Your trading history checks out. Your buys help light up the map.',
+    explorerBody:
+      "You can see everything. Make a few trades, or sign in from your Seeker, and you'll light up the map too.",
     showMap: 'Show me the map',
   },
 
@@ -74,13 +87,31 @@ export const copy = {
     tokenRow: (buyers: number, holding: number) =>
       `${buyers} ${buyers === 1 ? 'buyer' : 'buyers'} · ${holding} still holding`,
     trend: { up: 'Heating up', down: 'Cooling down' },
+    subtitleQuiet: (place: string, window: string) => `${place} · last ${window}`,
+    near: '5 km',
+    region: 'Your region, about 60 km',
+    everywhere: 'Everywhere',
+    windowLabel: { '1h': 'Last hour', '24h': 'Last 24 hours', '7d': 'Last 7 days' },
+    stale: (ago: string) => `We can't reach Thermal. Showing what we saw ${ago}.`,
+    inviteMessage: (url: string) => `Let's light up the map around us. Thermal: ${url}`,
     empty: {
       title: "It's quiet here… for now.",
       body: "You're one of the first on Thermal around here. Invite two friends and the map wakes up.",
       invite: 'Invite friends',
       seeAll: 'See All Seekers',
     },
+    allEmpty: {
+      title: 'Warming up.',
+      body: 'A token shows here once at least 3 verified people have bought it.',
+    },
     trending: 'Trending on Solana',
+    trendingNote: 'Everyone on Solana, not just people near you.',
+    buyers: (buyers: number) => `${buyers} buyers`,
+    scope: { near: 'Near me', all: 'All Seekers' },
+    footer: 'Heat from verified people. Market data by CoinGecko. On-chain data by GeckoTerminal.',
+    source: 'Data: CoinGecko',
+    shareArea: 'Share my rough area',
+    signInToCount: 'Sign in to count on the map',
   },
 
   safety: {
@@ -117,6 +148,18 @@ export const copy = {
   },
 
   settings: {
+    title: 'Settings',
+    open: 'Open settings',
+    ghost: 'Ghost mode',
+    ghostBody: 'Leave the map at once. You can still look around.',
+    signedOut: "You're looking around without a wallet.",
+    disconnect: 'Disconnect wallet',
+    deleteData: 'Delete my data',
+    deleteYes: 'Yes, delete it',
+    keep: 'Keep my data',
+    privacy: 'Privacy policy',
+    about: 'Market data provided by CoinGecko',
+    changeCity: 'Change city',
     deleteConfirm:
       "This removes your check-ins, trades we've stored, rooms and alerts. Your wallet and tokens are not touched.",
   },

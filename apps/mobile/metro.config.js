@@ -9,4 +9,8 @@ config.cacheStores = ({ FileStore }) => [
   new FileStore({ root: path.join(__dirname, 'node_modules', '.cache', 'metro') }),
 ]
 
+// Pure logic shared with the API. It uses this app's packages, so nothing is bundled twice.
+config.watchFolders = [path.join(__dirname, '../../packages/shared/src')]
+config.resolver.nodeModulesPaths = [path.join(__dirname, 'node_modules')]
+
 module.exports = config

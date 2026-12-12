@@ -22,6 +22,8 @@ export const colors = {
   risk: '#D93A3A',
   seekerGold: '#C9A227',
   focus: '#2F6BFF',
+  /** Centre of the logo. */
+  markCore: '#FFE3B8',
 } as const
 
 export type ColorToken = keyof typeof colors

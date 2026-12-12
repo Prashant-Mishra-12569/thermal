@@ -1,16 +1,21 @@
 import type { z } from 'zod'
 import { ApiError } from './errors'
 import {
+  heatSchema,
   meSchema,
   nonceResponseSchema,
   okResponseSchema,
   patchMeResponseSchema,
+  trendingSchema,
   verifyResponseSchema,
+  type Heat,
+  type HeatQuery,
   type Me,
   type MePatch,
   type SignInInput,
   type SignInOutput,
   type SignInSession,
+  type Trending,
 } from './schemas'
 import type { TokenStore } from './token-store'
 
@@ -25,6 +30,10 @@ export interface ApiClient {
     /** Deletes everything we store about this wallet, then signs out. */
     delete(): Promise<void>
   }
+  /** Shares the rough area. The exact position never gets here. */
+  checkIn(cell: string): Promise<void>
+  heat(query: HeatQuery): Promise<Heat>
+  trending(): Promise<Trending>
 }
 
 export interface ApiClientOptions {
@@ -40,7 +49,8 @@ export interface ApiClientOptions {
 interface RequestOptions<T extends z.ZodType> {
   schema: T
   body?: unknown
-  auth?: boolean
+  /** 'optional' sends the token when there is one. */
+  auth?: boolean | 'optional'
   timeoutMs?: number
 }
 
@@ -60,7 +70,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   ): Promise<z.output<T>> {
     if (!baseUrl) throw new ApiError('NOT_CONFIGURED')
     const token = opts.auth ? await tokens.get() : null
-    if (opts.auth && !token) throw new ApiError('UNAUTHORIZED', { status: 401 })
+    if (opts.auth === true && !token) throw new ApiError('UNAUTHORIZED', { status: 401 })
 
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (token) headers.Authorization = `Bearer ${token}`
@@ -117,6 +127,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         await tokens.clear()
       },
     },
+    async checkIn(cell) {
+      await request('POST', '/presence', { schema: okResponseSchema, body: { cell }, auth: true })
+    },
+    heat({ scope, window, cell, zoom }) {
+      const query = [`scope=${scope}`, `window=${window}`, `zoom=${zoom}`]
+      if (cell) query.push(`cell=${cell}`)
+      return request('GET', `/heat?${query.join('&')}`, { schema: heatSchema, auth: 'optional' })
+    },
+    trending: () => request('GET', '/trending', { schema: trendingSchema, auth: 'optional' }),
   }
 }
 

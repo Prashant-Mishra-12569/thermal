@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Banner, Button, Chip, EmptyState, Pill, SkeletonRows } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 
+// Native image view, not available in tests.
+vi.mock('expo-image', () => ({ Image: () => null }))
+
 const haptics = vi.hoisted(() => ({ selectionAsync: vi.fn(async () => undefined) }))
 vi.mock('expo-haptics', () => haptics)
 

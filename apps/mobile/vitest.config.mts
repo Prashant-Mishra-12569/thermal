@@ -15,6 +15,7 @@ export default defineConfig({
     // Mirrors the `@/*` path alias from tsconfig.json.
     alias: {
       '@': fileURLToPath(new URL('.', import.meta.url)),
+      '@thermal/shared': fileURLToPath(new URL('../../packages/shared/src', import.meta.url)),
     },
   },
   test: {

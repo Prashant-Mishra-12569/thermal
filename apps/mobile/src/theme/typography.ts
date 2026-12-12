@@ -17,6 +17,8 @@ export const typography = {
   display: { fontFamily: fonts.display, fontSize: 40, lineHeight: 44 },
   title: { fontFamily: fonts.semibold, fontSize: 22, lineHeight: 28 },
   headline: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22 },
+  /** Short paragraphs under a display title. */
+  lead: { fontFamily: fonts.regular, fontSize: 17, lineHeight: 25 },
   body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21 },
   caption: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
 } as const satisfies Record<string, TextStyle>
