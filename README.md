@@ -1,4 +1,4 @@
-<p align="center"><img src="apps/site/logo.png" width="88" alt=""></p>
+<p align="center"><img src="dapp-store/assets/banner-1200x600.png" alt="Thermal. Feel the heat around you."></p>
 <h1 align="center">Thermal</h1>
 <p align="center"><b>Feel the heat around you.</b><br>
 See what verified Seeker owners near you are buying, live, on a calm map,<br>
@@ -153,6 +153,10 @@ EXPO_PUBLIC_API_URL=https://thermal-api-production-898c0ea1.up.railway.app
 ## Built during the hackathon
 
 Thermal was started on 11 December 2026 for Long Tail, from the official Solana Mobile `expo-kit-minimal` template. The [first commit](https://github.com/Prashant-Mishra-12569/thermal/commit/cd540a2) is the untouched template. Everything else was built after it.
+
+## dApp Store ready
+
+Signed release APK with its own key, package id, icon, banner, listing text, [privacy policy](https://getthermal.pages.dev/privacy) and [terms](https://getthermal.pages.dev/terms) are prepared in [dapp-store](dapp-store/README.md).
 
 ## License and credits
 

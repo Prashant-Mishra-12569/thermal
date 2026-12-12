@@ -1,0 +1,45 @@
+# dApp Store listing
+
+Everything the [publishing portal](https://publish.solanamobile.com) asks for, ready to paste. Not submitted yet.
+
+| Field | Value |
+|---|---|
+| App name (max 25) | Thermal |
+| Short description (max 50) | What Seeker owners near you are buying, live |
+| Package name | `me.prashantx.thermal` |
+| Website | https://getthermal.pages.dev |
+| Privacy policy | https://getthermal.pages.dev/privacy |
+| Terms of use | https://getthermal.pages.dev/terms |
+| Support and contact email | prashantdefi@gmail.com |
+
+## Long description
+
+Thermal is a calm map of what real people around you are buying on Solana.
+
+Each glowing hexagon is a group of at least three verified people. Seeker owners are verified with their Seeker Genesis Token. Warmer and taller means more of them bought something recently.
+
+Tap a token and see it as one hexagon. Problem sides run hot and break away: can you sell it, can more be made, who holds it, how much money is in it, how long has it been trading, is the price running wild. Plain words, with data by CoinGecko and GeckoTerminal.
+
+Like what you see? Hold the button to buy with SOL, USDC or SKR through Jupiter, and approve it in your own wallet. Thermal never holds your money or your keys.
+
+Your spot stays yours. Your phone only shares a hexagon about 5 km² wide, never your position. Groups smaller than three are never shown. Ghost mode takes you off the map at once.
+
+Not financial advice.
+
+## What's new
+
+First release.
+
+## Assets
+
+| File | Size |
+|---|---|
+| `assets/icon-512.png` | 512 × 512, no transparency |
+| `assets/banner-1200x600.png` | 1200 × 600 |
+| `assets/screenshots/` | 4 to 8 images, all the same size, 9:16, at least 1080 px wide |
+
+## Release
+
+- Signed APK with its own key, only used for this store. Build: `assembleRelease` with `THERMAL_KEYSTORE_PROPERTIES` set (see [with-release-signing.js](../apps/mobile/plugins/with-release-signing.js)).
+- `versionCode` and `version` live in [app.json](../apps/mobile/app.json). Raise both for every update.
+- Before the first submission, the publisher has to pass an identity check and connect a wallet kept only for publishing.
