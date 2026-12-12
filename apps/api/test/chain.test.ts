@@ -1,0 +1,119 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { SKR_MINT, USDC_MINT } from '@thermal/shared';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ceilUnits, fromBaseUnits } from '../src/lib/amount.js';
+import { createChain } from '../src/services/chain.js';
+import { SIGNATURE } from './helpers/jupiter.js';
+import { captureLogger } from './helpers/log.js';
+import { createWallet } from './helpers/wallet.js';
+
+/** Runs the real RPC client against a local JSON-RPC server. */
+describe('chain service', () => {
+  const wallet = createWallet().address;
+  let server: Server;
+  let rpcUrl: string;
+  let replies: Record<string, (params: any[]) => unknown>;
+  let methods: string[];
+  let log: ReturnType<typeof captureLogger>;
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        const { id, method, params } = JSON.parse(body);
+        methods.push(method);
+        const reply = replies[method];
+        res.writeHead(reply ? 200 : 500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, result: reply?.(params) }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    rpcUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/?api-key=rpc-key-value`;
+  });
+  afterAll(() => void server.close());
+  beforeEach(() => {
+    replies = {};
+    methods = [];
+    log = captureLogger();
+  });
+  const make = () => createChain({ rpcUrl, logger: log.logger });
+  const value = (v: unknown) => ({ context: { slot: 1 }, value: v });
+  const account = (program: string, type: string, info: unknown) =>
+    value({ data: { program, parsed: { type, info }, space: 82 }, executable: false, lamports: 1, owner: wallet, space: 82 });
+
+  it('reads a token and remembers it', async () => {
+    const chain = make();
+    replies.getAccountInfo = () => account('spl-token-2022', 'mint', { decimals: 5, mintAuthority: wallet, freezeAuthority: null });
+    const expected = { decimals: 5, mintAuthority: wallet, freezeAuthority: null };
+    expect(await chain.getMint(USDC_MINT)).toEqual(expected);
+    expect(await chain.getMint(USDC_MINT)).toEqual(expected);
+    expect(methods).toHaveLength(1);
+  });
+
+  it('knows what is not a token', async () => {
+    for (const reply of [
+      value(null),
+      account('spl-token', 'account', { mint: USDC_MINT }),
+      account('stake', 'mint', { decimals: 5 }),
+      value({ data: ['', 'base64'], executable: false, lamports: 1, owner: wallet, space: 0 }),
+    ]) {
+      replies.getAccountInfo = () => reply;
+      expect(await make().getMint(USDC_MINT)).toBeNull();
+    }
+  });
+
+  it('adds up balances, and gives null only for the one that failed', async () => {
+    const token = (amount: string) => ({ pubkey: wallet, account: { data: { parsed: { info: { tokenAmount: { amount } } } } } });
+    replies.getBalance = () => value(1_500_000_000);
+    replies.getTokenAccountsByOwner = ([, { mint }]) => value(mint === SKR_MINT ? [] : [token('5000000'), token('250000')]);
+    expect(await make().getBalances(wallet)).toEqual({ sol: 1_500_000_000n, usdc: 5_250_000n, skr: 0n });
+    delete replies.getBalance;
+    expect(await make().getBalances(wallet)).toEqual({ sol: null, usdc: 5_250_000n, skr: 0n });
+  });
+
+  it('calls a transaction expired only when it can no longer land', async () => {
+    const landing = (status: unknown, height: number, last: bigint | null) => {
+      replies.getBlockHeight = () => height;
+      replies.getSignatureStatuses = () => value([status]);
+      return make().getLanding(SIGNATURE, last);
+    };
+    const status = (confirmationStatus: string, err: unknown = null) => ({ slot: 1, confirmations: 1, err, confirmationStatus });
+    expect(await landing(status('confirmed'), 900, 1000n)).toBe('success');
+    expect(await landing(status('finalized', { InstructionError: [3, { Custom: 6001 }] }), 900, 1000n)).toBe('failed');
+    expect(await landing(status('processed'), 900, 1000n)).toBe('pending');
+    expect(await landing(null, 1000, 1000n)).toBe('pending');
+    expect(await landing(null, 1001, 1000n)).toBe('expired');
+    expect(await landing(null, 99_999, null)).toBe('pending');
+  });
+
+  it('fails without the key in the error or the log', async () => {
+    const results = await Promise.allSettled([make(), createChain({ rpcUrl: undefined, logger: log.logger })].flatMap((chain) => [
+      chain.getMint(USDC_MINT),
+      chain.getLanding(SIGNATURE, 1n),
+    ]));
+    for (const result of results) {
+      const err = (result as PromiseRejectedResult).reason as Error;
+      expect(err.name).toBe('ChainError');
+      expect(`${err.message}${err.stack}`).not.toContain('rpc-key-value');
+    }
+    expect(log.text()).toContain('solana rpc failed');
+    expect(log.text()).not.toContain('rpc-key-value');
+  });
+});
+
+describe('amounts', () => {
+  it('writes base units exactly', () => {
+    expect([0n, 1n, 1_500_000n, 10_000_000n].map((n) => fromBaseUnits(n, 6))).toEqual(['0', '0.000001', '1.5', '10']);
+    expect(fromBaseUnits(123_456_789_012_345_678_901n, 9)).toBe('123456789012.345678901');
+    expect(fromBaseUnits(42n, 0)).toBe('42');
+  });
+
+  it('rounds up what is missing', () => {
+    expect(ceilUnits(1n, 9, 4)).toBe('0.0001');
+    expect(ceilUnits(150_000_000n, 9, 4)).toBe('0.15');
+    expect(ceilUnits(6_543_211n, 6, 2)).toBe('6.55');
+    expect(ceilUnits(7n, 1, 4)).toBe('0.7');
+  });
+});

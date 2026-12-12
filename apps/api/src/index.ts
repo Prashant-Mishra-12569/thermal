@@ -11,7 +11,9 @@ import { deleteOldData } from './jobs/retention.js';
 import { Scheduler } from './jobs/scheduler.js';
 import { TtlCache } from './lib/cache.js';
 import { consoleLogger as log, errorFields } from './lib/logger.js';
+import { createChain } from './services/chain.js';
 import { createCoinGecko } from './services/coingecko.js';
+import { createJupiter } from './services/jupiter.js';
 import { createMarket } from './services/market.js';
 import { createSolana } from './services/solana.js';
 import { VERSION } from './version.js';
@@ -27,20 +29,33 @@ const coingecko = createCoinGecko({
   cache: new TtlCache(),
 });
 const ingestor = db && config.COINGECKO_API_KEY ? createIngestor({ db, coingecko, logger: log }) : undefined;
+/** CoinGecko needs a moment to list a new trade, and reads end at the last full minute. */
+const READ_AFTER_BUY_MS = 2 * 60_000;
+
 const app = createApp({
   db,
   logger: log,
   coingecko,
   market: createMarket({ coingecko }),
   solana: createSolana({ rpcUrl: config.HELIUS_RPC_URL, logger: log }),
+  trade: {
+    coingecko,
+    chain: createChain({ rpcUrl: config.HELIUS_RPC_URL, logger: log }),
+    jupiter: createJupiter({ apiKey: config.JUPITER_API_KEY, logger: log }),
+  },
   jwtSecret: config.JWT_SECRET,
   appDomain: config.APP_DOMAIN,
   onSignIn: (wallet) => ingestor?.ingest(wallet),
   onCheckIn: (wallet) => ingestor?.catchUp(wallet),
+  onBuy: (wallet) => {
+    const read = () => void ingestor?.catchUp(wallet).catch((err: unknown) => log.error('read after buy failed', errorFields(err)));
+    setTimeout(read, READ_AFTER_BUY_MS).unref();
+  },
 });
 
 const missing = (['DATABASE_URL', 'JWT_SECRET', 'COINGECKO_API_KEY', 'HELIUS_RPC_URL'] as const).filter((k) => !config[k]);
 if (missing.length) log.warn('sign-in is off or limited: variables not set', { missing });
+if (!config.JUPITER_API_KEY) log.warn('buying is limited to 30 quotes a minute: JUPITER_API_KEY not set');
 if ((config.JWT_SECRET?.length ?? 32) < 32) log.warn('JWT_SECRET is short: use at least 32 random characters');
 
 // Tables must exist before the first request. A failure stops the start, so the health check fails the deploy.

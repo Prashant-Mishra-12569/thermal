@@ -148,7 +148,24 @@ export function select(view: HeatView, scope: HeatScope, window: HeatWindow, res
   };
 }
 
-type Summary = Omit<HeatResult, 'hot' | 'area' | 'updatedAt'> & { hot: Pick<HotToken, 'mint' | 'buyers' | 'trend'>[] };
+type TokenCount = Pick<HotToken, 'mint' | 'buyers' | 'trend'>;
+type Summary = Omit<HeatResult, 'hot' | 'area' | 'updatedAt'> & { hot: TokenCount[] };
+
+/** Tokens with at least K_ANON buyers among the chosen blocks, hottest first. */
+function rankChosen(view: HeatView, chosen: Selection, window: HeatWindow): TokenCount[] {
+  const tokens = rankTokens({
+    wallets: view.present.filter((p) => chosen.people.has(p.wallet)),
+    buys: view.buys.filter((b) => chosen.tokens.get(b.mint)?.has(b.wallet)),
+    window,
+    now: view.asOf,
+  });
+  return kFilterTokens(tokens).map(({ mint, buyers, trend }) => ({
+    mint,
+    buyers,
+    // The trend compares two halves of the buyers: with fewer than six, one half is too small to describe.
+    trend: buyers >= 2 * K_ANON ? trend : null,
+  }));
+}
 
 /** Counts only. Nothing here identifies a wallet. */
 export function summarise(view: HeatView, scope: HeatScope, window: HeatWindow, res: CellResolution): Summary {
@@ -169,20 +186,7 @@ export function summarise(view: HeatView, scope: HeatScope, window: HeatWindow, 
     // By id: the order by heat would say more than the rounded value.
     .sort((a, b) => (a.id < b.id ? -1 : 1));
 
-  const tokens = rankTokens({
-    wallets: present.filter((p) => chosen.people.has(p.wallet)),
-    buys: view.buys.filter((b) => chosen.tokens.get(b.mint)?.has(b.wallet)),
-    window,
-    now,
-  });
-  const hot = kFilterTokens(tokens)
-    .slice(0, MAX_HOT)
-    .map(({ mint, buyers, trend }) => ({
-      mint,
-      buyers,
-      // The trend compares two halves of the buyers: with fewer than six, one half is too small to describe.
-      trend: buyers >= 2 * K_ANON ? trend : null,
-    }));
+  const hot = rankChosen(view, chosen, window).slice(0, MAX_HOT);
 
   return { cells, hot, people: chosen.people.size >= K_ANON ? chosen.people.size : null };
 }
@@ -211,9 +215,32 @@ function answer(view: HeatView, scope: HeatScope, window: HeatWindow, res: CellR
   return { ...near, area: 'near' as const };
 }
 
+export interface LocalStats {
+  /** Null when fewer than 3. */
+  buyers: number | null;
+  trend: TrendLabel | null;
+  area: HeatResult['area'];
+}
+
+/** One token in one scope, from the same blocks as the map. Nearby first, then the region. */
+export function tokenStats(view: HeatView, scope: HeatScope, window: HeatWindow, mint: string): LocalStats {
+  const count = (s: HeatScope) => rankChosen(view, select(view, s, window, 4), window).find((t) => t.mint === mint);
+  const stats = (area: LocalStats['area'], t?: TokenCount): LocalStats => ({
+    buyers: t?.buyers ?? null,
+    trend: t?.trend ?? null,
+    area,
+  });
+  if (scope.scope === 'all') return stats('all', count(scope));
+  const near = count(scope);
+  if (near) return stats('near', near);
+  const region = count({ ...scope, wide: true });
+  return region ? stats('region', region) : stats('near');
+}
+
 export interface HeatService {
   heat(scope: HeatScope, window: HeatWindow, res: CellResolution): Promise<HeatResult>;
   top(cell: string): Promise<Pick<HeatResult, 'hot' | 'updatedAt'>>;
+  token(mint: string, scope: HeatScope, window: HeatWindow): Promise<LocalStats>;
 }
 
 export interface HeatDeps {
@@ -272,5 +299,6 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
         const { hot, updatedAt } = await heat({ scope: 'near', cell }, '24h', 7);
         return { hot: hot.slice(0, TOP_HOT), updatedAt };
       }),
+    token: async (mint, scope, window) => tokenStats((await currentView()).view, scope, window, mint),
   };
 }

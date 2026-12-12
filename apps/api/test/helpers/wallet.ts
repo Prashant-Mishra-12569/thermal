@@ -8,7 +8,7 @@ export function createWallet() {
   return {
     address: address(getAddressDecoder().decode(bytes)) as string,
     publicKey: Buffer.from(bytes).toString('base64'),
-    sign: (message: string): Buffer => sign(null, Buffer.from(message), privateKey),
+    sign: (message: string | Uint8Array): Buffer => sign(null, Buffer.from(message), privateKey),
   };
 }
 

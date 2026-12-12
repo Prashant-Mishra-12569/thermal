@@ -27,6 +27,8 @@ export function fakeCoinGecko(logger: Logger = silentLogger) {
     pageSize: 300,
     trending: { data: [], included: [] } as unknown,
     beforeReply: async (_url: URL) => {},
+    /** Replies by the end of the path, for example "/info". */
+    routes: new Map<string, unknown>(),
   };
 
   const fetchFake = async (input: string) => {
@@ -35,6 +37,7 @@ export function fakeCoinGecko(logger: Logger = silentLogger) {
     const status = state.fail(url);
     if (status) return json({}, status);
     await state.beforeReply(url);
+    for (const [end, body] of state.routes) if (url.pathname.endsWith(end)) return json(body);
     const wallet = /\/wallets\/(\w+)\/trades$/.exec(url.pathname)?.[1];
     if (wallet) {
       const time = (name: string) => Date.parse(`${url.searchParams.get(name)}Z`) / 1000;

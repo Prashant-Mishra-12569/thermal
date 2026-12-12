@@ -5,6 +5,7 @@ import {
   isExcludedMint,
   K_ANON,
   MAX_BUY_USD,
+  MIN_BUY_USD,
   MIN_QUALIFYING_USD,
   NATIVE_SOL_ADDRESS,
   PYUSD_MINT,
@@ -34,7 +35,7 @@ describe('mints', () => {
 
 describe('limits', () => {
   it('has the agreed values', () => {
-    expect([MAX_BUY_USD, MIN_QUALIFYING_USD, K_ANON]).toEqual([100, 5, 3]);
+    expect([MIN_BUY_USD, MAX_BUY_USD, MIN_QUALIFYING_USD, K_ANON]).toEqual([1, 100, 5, 3]);
   });
 
   it('allows up to $100', () => {

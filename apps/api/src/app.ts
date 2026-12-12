@@ -7,20 +7,40 @@ import { DEFAULT_APP_DOMAIN } from './config.js';
 import { shortAddress } from './lib/address.js';
 import { ApiError, codeForStatus, errorBody } from './lib/errors.js';
 import { consoleLogger, errorFields, type Logger } from './lib/logger.js';
+import { readAccess } from './lib/read.js';
 import { authRoutes, type AuthDeps } from './routes/auth.js';
 import { heatRoutes } from './routes/heat.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
 import { presenceRoutes } from './routes/presence.js';
+import { swapRoutes } from './routes/swap.js';
+import { tokenRoutes } from './routes/token.js';
+import type { ChainService } from './services/chain.js';
+import type { CoinGeckoService } from './services/coingecko.js';
+import { createHeat } from './services/heat.js';
+import type { JupiterService } from './services/jupiter.js';
 import type { MarketService } from './services/market.js';
+import { createPayPrices } from './services/pay.js';
+import { createSwap } from './services/swap.js';
+import { createTokens } from './services/token.js';
 import { VERSION } from './version.js';
 
 /** Everything but health needs db, coingecko, solana, market and jwtSecret; without them those routes answer 503. */
 export interface AppDeps extends Partial<AuthDeps> {
   version?: string;
   market?: MarketService;
+  /** Token details, balances and buying. */
+  trade?: {
+    coingecko: Pick<CoinGeckoService, 'cg'>;
+    chain: ChainService;
+    jupiter: JupiterService;
+    /** How long POST /v1/swap/execute waits before it answers "unknown". */
+    answerWithinMs?: number;
+  };
   /** Runs after a stored check-in, in the background. */
   onCheckIn?: (wallet: string) => Promise<void> | void;
+  /** Runs after a successful buy, in the background. */
+  onBuy?: (wallet: string) => Promise<void> | void;
 }
 
 export function createApp(deps: AppDeps = {}): Hono {
@@ -62,7 +82,18 @@ export function createApp(deps: AppDeps = {}): Hono {
           }),
         );
     app.route('/v1', presenceRoutes({ db, jwtSecret, now, onCheckIn }));
-    if (deps.market) app.route('/v1', heatRoutes({ db, market: deps.market, jwtSecret, now }));
+    const { market, trade, onBuy } = deps;
+    if (market) {
+      const read = readAccess(jwtSecret, now);
+      const heat = createHeat({ db, market, now });
+      app.route('/v1', heatRoutes({ heat, market, read }));
+      if (trade) app.route('/v1', tokenRoutes({ tokens: createTokens({ ...trade, market, heat, now }), read }));
+    }
+    if (trade) {
+      const prices = createPayPrices({ coingecko: trade.coingecko, now });
+      const swap = createSwap({ ...trade, prices, logger: log, now, onBuy });
+      app.route('/v1', swapRoutes({ swap, chain: trade.chain, prices, jwtSecret, now }));
+    }
   }
 
   // Reached only when the routes above were not set up.
@@ -72,6 +103,8 @@ export function createApp(deps: AppDeps = {}): Hono {
   const ready = db && coingecko && solana && jwtSecret;
   if (!ready) for (const path of ['/v1/auth/*', '/v1/me', '/v1/presence']) app.all(path, unavailable);
   if (!ready || !deps.market) for (const path of ['/v1/heat', '/v1/heat/top', '/v1/trending']) app.all(path, unavailable);
+  if (!ready || !deps.market || !deps.trade) app.all('/v1/token/:mint', unavailable);
+  if (!ready || !deps.trade) for (const path of ['/v1/wallet/balances', '/v1/swap/*']) app.all(path, unavailable);
 
   app.notFound((c) => c.json(errorBody('NOT_FOUND', 'Route not found'), 404));
 

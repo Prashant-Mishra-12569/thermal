@@ -1,11 +1,10 @@
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Db } from '../db/types.js';
 import { checkInCell } from '../lib/cell.js';
 import { ApiError } from '../lib/errors.js';
-import { clientIp, rateLimit } from '../lib/ratelimit.js';
-import { optionalAuth, type OptionalAuthEnv } from '../lib/session.js';
-import { createHeat, zoomToResolution } from '../services/heat.js';
+import type { ReadAccess } from '../lib/read.js';
+import type { OptionalAuthEnv } from '../lib/session.js';
+import { zoomToResolution, type HeatService } from '../services/heat.js';
 import type { MarketService } from '../services/market.js';
 
 const heatQuery = z.object({
@@ -18,21 +17,13 @@ const heatQuery = z.object({
 const topQuery = z.object({ cell: checkInCell });
 
 export interface HeatRouteDeps {
-  db: Db;
+  heat: HeatService;
   market: MarketService;
-  jwtSecret: string;
-  /** Epoch ms. */
-  now: () => number;
+  read: ReadAccess;
 }
 
-export function heatRoutes({ db, market, jwtSecret, now }: HeatRouteDeps): Hono<OptionalAuthEnv> {
+export function heatRoutes({ heat, market, read }: HeatRouteDeps): Hono<OptionalAuthEnv> {
   const app = new Hono<OptionalAuthEnv>();
-  const heat = createHeat({ db, market, now });
-
-  const anonymous = rateLimit({ name: 'read-ip', key: clientIp, limit: 60, windowMs: 60_000, now });
-  const signedIn = rateLimit({ name: 'read', key: (c) => c.get('wallet'), limit: 120, windowMs: 60_000, now });
-  const readLimit: MiddlewareHandler<OptionalAuthEnv> = (c, next) => (c.get('wallet') ? signedIn : anonymous)(c, next);
-  const read = [optionalAuth(jwtSecret), readLimit] as const;
 
   app.get('/heat', ...read, async (c) => {
     const { scope, window, cell, zoom } = heatQuery.parse(c.req.query());

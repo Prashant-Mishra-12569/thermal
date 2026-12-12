@@ -1,6 +1,9 @@
 /** Largest single buy, in USD. Enforced in the app and on the API. */
 export const MAX_BUY_USD = 100;
 
+/** Smallest single buy, in USD. Below this, network costs eat most of it. */
+export const MIN_BUY_USD = 1;
+
 /** Smallest buy that counts as a real choice, in USD. */
 export const MIN_QUALIFYING_USD = 5;
 
