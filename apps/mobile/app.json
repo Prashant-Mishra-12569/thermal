@@ -25,6 +25,14 @@
       ],
       "predictiveBackGestureEnabled": false,
       "package": "me.prashantx.thermal",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "getthermal.pages.dev", "pathPrefix": "/r/" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "versionCode": 1,
       "permissions": ["ACCESS_COARSE_LOCATION", "CAMERA", "VIBRATE"]
     },
@@ -74,7 +82,8 @@
           "reactNativeArchitectures": "arm64-v8a,x86_64"
         }
       ],
-      "./plugins/with-release-signing"
+      "./plugins/with-release-signing",
+      ["./plugins/with-nfc-rooms", { "host": "getthermal.pages.dev", "pathPrefix": "/r/" }]
     ],
     "experiments": {
       "reactCompiler": true,

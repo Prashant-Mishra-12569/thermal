@@ -25,14 +25,29 @@ export const verifyResponseSchema = z.object({
   flairs: flairsSchema,
 })
 
+export const roomSchema = z.object({
+  id: z.string().min(1),
+  code: z.string().min(1),
+  name: z.string(),
+  /** Unix seconds. */
+  endsAt: z.number(),
+  /** For the QR code. */
+  joinUrl: z.string(),
+  /** Null when fewer than 3. */
+  members: z.number().nullable(),
+  joined: z.boolean(),
+  host: z.boolean(),
+})
+export const roomResponseSchema = z.object({ room: roomSchema })
+
 export const meSchema = z.object({
   wallet: z.string(),
   tier: tierSchema,
   flairs: flairsSchema,
   ghost: z.boolean(),
   areaRes: z.union([z.literal(6), z.literal(7)]),
-  // Always empty until rooms ship.
-  rooms: z.array(z.unknown()),
+  /** At most one: joining a room leaves the last one. */
+  rooms: z.array(roomSchema),
 })
 
 export const patchMeResponseSchema = z.object({ me: meSchema })
@@ -53,7 +68,7 @@ export const heatSchema = z.object({
   hot: z.array(z.object({ ...tokenFields, buyers: z.number(), trend: z.string().nullable() })),
   people: z.number().nullable(),
   /** 'region' when it was too quiet nearby. */
-  area: z.enum(['near', 'region', 'all']),
+  area: z.enum(['near', 'region', 'all', 'room']),
   updatedAt: z.number(),
   /** 'seeker-sample': public trades of a sample of Seeker owners, not people on Thermal. Missing on older servers. */
   source: z.enum(['community', 'seeker-sample']).optional(),
@@ -149,13 +164,16 @@ export interface OrderRequest {
   outputMint: string
   usd: number
 }
-export type HeatScope = 'near' | 'all'
+export type Room = z.infer<typeof roomSchema>
+export type HeatScope = 'near' | 'room' | 'all'
 export type HeatWindow = '1h' | '24h' | '7d'
 export interface HeatQuery {
   scope: HeatScope
   window: HeatWindow
   /** H3 cell at resolution 7. Needed for `near`. */
   cell?: string
+  /** Room id. Needed for `room`. */
+  room?: string
   zoom: number
 }
 export type SignInInput = z.infer<typeof signInInputSchema>

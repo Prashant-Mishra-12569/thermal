@@ -31,6 +31,9 @@ export type ApiErrorCode =
   | 'ORDER_EXPIRED'
   | 'BAD_TRANSACTION'
   | 'TRANSACTION_CHANGED'
+  | 'ROOM_NOT_FOUND'
+  | 'ROOM_ENDED'
+  | 'ROOM_FULL'
   | 'NETWORK'
   | 'TIMEOUT'
   | 'BAD_RESPONSE'
@@ -58,6 +61,9 @@ const MESSAGES = new Map<string, string>([
   ['ORDER_EXPIRED', copy.buy.expired],
   ['BAD_TRANSACTION', copy.buy.walletProblem],
   ['TRANSACTION_CHANGED', copy.errors.transactionChanged],
+  ['ROOM_NOT_FOUND', copy.errors.roomNotFound],
+  ['ROOM_ENDED', copy.errors.roomEnded],
+  ['ROOM_FULL', copy.errors.roomFull],
   ['NETWORK', copy.errors.unreachable],
   ['TIMEOUT', copy.errors.timeout],
 ])

@@ -7,6 +7,7 @@ import { copy } from '@/src/copy/strings'
 import { links } from '@/src/links'
 import { api, tokens, wallet } from '@/src/services'
 import { useApp } from '@/src/state/app-store'
+import { readRoomCode } from '@/src/rooms/code'
 import { readMint } from '@/src/token/mint'
 import { colors, spacing } from '@/src/theme/tokens'
 import { typography } from '@/src/theme/typography'
@@ -22,7 +23,10 @@ export default function Connect() {
   const router = useRouter()
   const queryClient = useQueryClient()
   // Set when the user was about to buy this token.
-  const buying = readMint(useLocalSearchParams<{ buy?: string }>().buy)
+  const params = useLocalSearchParams<{ buy?: string; room?: string }>()
+  const buying = readMint(params.buy)
+  // Or about to join this room, or to make one.
+  const room = params.room === undefined ? null : { code: readRoomCode(params.room) }
   const running = useRef(false)
   const [step, setStep] = useState<SignInStep | null>(null)
   const [notice, setNotice] = useState<{ message: string; noWallet: boolean } | null>(null)
@@ -44,6 +48,8 @@ export default function Connect() {
     void api.me.get().then(useApp.getState().applyMe, () => undefined)
     void queryClient.invalidateQueries()
     if (buying) router.dismissTo({ pathname: '/buy/[mint]', params: { mint: buying } })
+    else if (room?.code) router.dismissTo({ pathname: '/r/[code]', params: { code: room.code } })
+    else if (room) router.dismissTo('/room')
     else router.replace('/welcome')
   }
 
@@ -59,8 +65,8 @@ export default function Connect() {
           />
           <Button
             disabled={step !== null}
-            label={buying ? copy.connect.notNow : copy.connect.later}
-            onPress={() => (buying && router.canGoBack() ? router.back() : router.dismissTo('/map'))}
+            label={buying || room ? copy.connect.notNow : copy.connect.later}
+            onPress={() => ((buying || room) && router.canGoBack() ? router.back() : router.dismissTo('/map'))}
             variant="text"
           />
           <Text accessibilityRole="link" onPress={() => void Linking.openURL(links.privacy)} style={styles.legal}>

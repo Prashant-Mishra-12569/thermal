@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { HeatScope, HeatWindow, Me, Tier } from '@/src/api/schemas'
+import type { HeatScope, HeatWindow, Me, Room, Tier } from '@/src/api/schemas'
 import { useSaved } from '@/src/saved/store'
 
 /** Where the map looks. `shared` is the user's own rough area, `city` is only for looking around. */
@@ -37,6 +37,8 @@ interface AppState {
   skr: boolean
   /** How big an area the user counts in: 7 is a neighbourhood, 6 a city. */
   areaRes: Me['areaRes']
+  /** The room the user is in. */
+  room: Room | null
   scope: HeatScope
   window: HeatWindow
   unsureBuy: UnsureBuy | null
@@ -46,6 +48,8 @@ interface AppState {
   signedOut(): void
   /** The server's answer about the signed-in user. */
   applyMe(me: Me): void
+  /** Entering a room also shows it. */
+  setRoom(room: Room | null): void
   setScope(scope: HeatScope): void
   setWindow(window: HeatWindow): void
   setUnsureBuy(buy: UnsureBuy | null): void
@@ -53,7 +57,9 @@ interface AppState {
 }
 
 /** What belongs to whoever is signed in. */
-const SIGNED_OUT = { session: null, ghost: false, skr: false, areaRes: 7 } as const
+const SIGNED_OUT = { session: null, ghost: false, skr: false, areaRes: 7, room: null } as const
+
+const outsideRoom = (scope: HeatScope): HeatScope => (scope === 'room' ? 'near' : scope)
 
 export const useApp = create<AppState>()(
   persist(
@@ -72,14 +78,24 @@ export const useApp = create<AppState>()(
         set({ session })
       },
       signedOut: () => {
-        set(SIGNED_OUT)
+        set(({ scope }) => ({ ...SIGNED_OUT, scope: outsideRoom(scope) }))
         useSaved.getState().forget()
       },
       // A late answer about someone who has left is ignored.
-      applyMe: ({ wallet, tier, ghost, areaRes, flairs }) =>
-        set(({ session }) =>
-          session?.address === wallet ? { session: { ...session, tier }, ghost, areaRes, skr: flairs.skr } : {},
-        ),
+      applyMe: ({ wallet, tier, ghost, areaRes, flairs, rooms }) =>
+        set(({ session, scope }) => {
+          if (session?.address !== wallet) return {}
+          const room = rooms[0] ?? null
+          return {
+            session: { ...session, tier },
+            ghost,
+            areaRes,
+            skr: flairs.skr,
+            room,
+            scope: room ? scope : outsideRoom(scope),
+          }
+        }),
+      setRoom: (room) => set(({ scope }) => ({ room, scope: room ? 'room' : outsideRoom(scope) })),
       setScope: (scope) => set({ scope }),
       setWindow: (window) => set({ window }),
       setUnsureBuy: (unsureBuy) => set({ unsureBuy }),

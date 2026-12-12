@@ -9,6 +9,7 @@ import {
   okResponseSchema,
   orderSchema,
   patchMeResponseSchema,
+  roomResponseSchema,
   tokenBundleSchema,
   trendingSchema,
   verifyResponseSchema,
@@ -21,6 +22,7 @@ import {
   type MePatch,
   type Order,
   type OrderRequest,
+  type Room,
   type SignInInput,
   type SignInOutput,
   type SignInSession,
@@ -44,6 +46,14 @@ export interface ApiClient {
   checkIn(cell: string): Promise<void>
   heat(query: HeatQuery): Promise<Heat>
   trending(): Promise<Trending>
+  rooms: {
+    /** Makes a room and joins it. */
+    create(room: { name: string; hours: number }): Promise<Room>
+    find(code: string): Promise<Room>
+    /** Leaves any other room. */
+    join(code: string): Promise<Room>
+    leave(id: string): Promise<void>
+  }
   token(mint: string, options: { cell?: string; window: HeatWindow }): Promise<TokenBundle>
   balances(): Promise<Balances>
   swap: {
@@ -152,10 +162,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     async checkIn(cell) {
       await request('POST', '/presence', { schema: okResponseSchema, body: { cell }, auth: true })
     },
-    heat({ scope, window, cell, zoom }) {
+    heat({ scope, window, cell, room, zoom }) {
       const query = [`scope=${scope}`, `window=${window}`, `zoom=${zoom}`]
       if (cell) query.push(`cell=${cell}`)
+      if (room) query.push(`room=${room}`)
       return request('GET', `/heat?${query.join('&')}`, { schema: heatSchema, auth: 'optional' })
+    },
+    rooms: {
+      create: async (body) => (await request('POST', '/rooms', { schema: roomResponseSchema, body, auth: true })).room,
+      find: async (code) =>
+        (await request('GET', `/rooms/${encodeURIComponent(code)}`, { schema: roomResponseSchema, auth: true })).room,
+      join: async (code) =>
+        (await request('POST', `/rooms/${encodeURIComponent(code)}/join`, { schema: roomResponseSchema, auth: true }))
+          .room,
+      async leave(id) {
+        await request('POST', `/rooms/${encodeURIComponent(id)}/leave`, { schema: okResponseSchema, auth: true })
+      },
     },
     trending: () => request('GET', '/trending', { schema: trendingSchema, auth: 'optional' }),
     token(mint, { cell, window }) {

@@ -18,12 +18,14 @@ import { colors, elevation, radius, screenPadding, spacing, touch } from '@/src/
 import { typography } from '@/src/theme/typography'
 
 const NO_CELLS: never[] = []
+/** For a list without a map. */
+const ANY_ZOOM = 4
 
 export default function MapScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
-  const { scope, window, area, session, ghost } = useApp()
+  const { scope, window, area, session, ghost, room } = useApp()
   const focused = useIsFocused()
   const active = useAppActive()
   const [zoom, setZoom] = useState<number>(zoomStep(HOME_ZOOM))
@@ -35,9 +37,13 @@ export default function MapScreen() {
     scope,
     window,
     cell: area?.cell,
+    room: room?.id,
     zoom: chosen?.zoom ?? zoom,
   })
-  const trending = useTrending(heat !== undefined && heat.hot.length === 0)
+  // Quiet here? Then show what is hot elsewhere: Seeker owners first, all of Solana if even they are quiet.
+  const quiet = heat !== undefined && heat.hot.length === 0
+  const { heat: elsewhere } = useHeat({ scope: 'all', window, zoom: ANY_ZOOM }, { on: quiet && scope !== 'all' })
+  const trending = useTrending(quiet && (scope === 'all' || elsewhere?.hot.length === 0))
   const [returning] = useState(heat !== undefined)
 
   const cells = heat?.cells ?? NO_CELLS
@@ -98,6 +104,7 @@ export default function MapScreen() {
         {offline ? <OfflineNote updatedAt={heat?.updatedAt} /> : null}
       </View>
       <HotSheet
+        elsewhere={quiet && scope !== 'all' ? elsewhere : undefined}
         error={error}
         failedAt={failedAt}
         heat={heat}

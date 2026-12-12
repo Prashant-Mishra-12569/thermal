@@ -15,7 +15,6 @@ import { typography } from '@/src/theme/typography'
 import { AreaView } from './area-view'
 import { WindowChips } from './window-chips'
 
-const SCOPES = ['near', 'all'] as const
 const HALF = 1
 /** Seconds. The server keeps an answer for a minute, so anything younger is simply now. */
 const OLD = 180
@@ -28,6 +27,8 @@ export interface HotSheetProps {
   failedAt: number
   onRetry: () => void
   trending: Trending | undefined
+  /** "All Seekers", when it is quiet here. */
+  elsewhere: Heat | undefined
   offline: boolean
   /** The hexagon the user touched. The sheet is about that area then. */
   selected: HeatCell | null
@@ -37,31 +38,40 @@ export interface HotSheetProps {
 }
 
 export function HotSheet(props: HotSheetProps) {
-  const { heat, loading, error, failedAt, onRetry, trending, offline, selected, onBack, onNext } = props
+  const { heat, loading, error, failedAt, onRetry, trending, elsewhere, offline, selected, onBack, onNext } = props
   const router = useRouter()
-  const { scope, setScope, window, area, session } = useApp()
+  const { scope, setScope, window, area, session, room } = useApp()
   const sheet = useRef<BottomSheet>(null)
   const screenReader = useScreenReader()
   const now = useNow(30_000)
-  const hot = heat?.hot ?? []
-  const quiet = heat !== undefined && hot.length === 0
+  const quiet = heat !== undefined && heat.hot.length === 0
   // Public trades of people who are not on Thermal. Nothing here may suggest that they are, or that they are near.
   const sample = heat?.source === 'seeker-sample'
   const { sample: sampleWords } = copy.heat
-  const buyers = sample ? sampleWords.buyers : copy.heat.buyers
-  const rows: Omit<TokenRowProps, 'onPress'>[] = quiet
-    ? uniqueByMint(trending?.pools ?? [])
-    : hot.map((t) => ({ ...t, detail: [buyers(t.buyers), t.trend].filter(Boolean).join(' · ') }))
+  const inRoom = scope === 'room' && room !== null
+  const others = quiet && elsewhere?.hot.length ? elsewhere : undefined
+  const rows: Omit<TokenRowProps, 'onPress'>[] = others
+    ? tokenRows(others)
+    : quiet
+      ? uniqueByMint(trending?.pools ?? [])
+      : heat
+        ? tokenRows(heat)
+        : []
 
   const nearby = heat?.area === 'region' ? copy.heat.region : (area?.name ?? copy.heat.near)
-  const place = scope === 'all' ? copy.heat.everywhere : nearby
+  const place = scope === 'all' ? copy.heat.everywhere : inRoom ? copy.rooms.inRoom : nearby
+  const title = scope === 'all' ? copy.heat.allSeekersTitle : inRoom ? room.name : copy.heat.title
   const subtitle = sample
     ? sampleWords.subtitle(heat.sampleSize)
     : heat?.people
       ? copy.heat.subtitle(place, window, heat.people)
       : copy.heat.subtitleQuiet(place, window)
   const empty =
-    scope === 'all' ? { ...copy.heat.allEmpty, ...(sample && { body: sampleWords.empty }) } : copy.heat.empty
+    scope === 'all'
+      ? { ...copy.heat.allEmpty, ...(sample && { body: sampleWords.empty }) }
+      : inRoom
+        ? copy.rooms.empty
+        : copy.heat.empty
   // Offline and after a failed refresh there is a notice that already says how old it is.
   const old = heat !== undefined && !offline && !error && now / 1000 - heat.updatedAt > OLD
 
@@ -100,7 +110,7 @@ export function HotSheet(props: HotSheetProps) {
             <View style={styles.header}>
               <View>
                 <Text accessibilityRole="header" style={styles.title}>
-                  {scope === 'all' ? copy.heat.allSeekersTitle : copy.heat.title}
+                  {title}
                 </Text>
                 <Text style={styles.subtitle}>{subtitle}</Text>
                 {sample ? <Text style={styles.subtitle}>{sampleWords.note}</Text> : null}
@@ -109,9 +119,10 @@ export function HotSheet(props: HotSheetProps) {
                 ) : null}
               </View>
               <View style={styles.chips}>
-                {SCOPES.map((s) => (
-                  <Chip key={s} label={copy.heat.scope[s]} onPress={() => setScope(s)} selected={scope === s} />
-                ))}
+                <Chip label={copy.heat.scope.near} onPress={() => setScope('near')} selected={scope === 'near'} />
+                {room ? <Chip label={room.name} onPress={() => setScope('room')} selected={inRoom} /> : null}
+                <Chip label={copy.heat.scope.all} onPress={() => setScope('all')} selected={scope === 'all'} />
+                {room ? null : <Chip label={copy.rooms.chip} onPress={() => router.push('/room')} />}
               </View>
               <WindowChips />
               {screenReader && heat?.cells.length ? (
@@ -124,10 +135,10 @@ export function HotSheet(props: HotSheetProps) {
                   tone="caution"
                 />
               ) : null}
-              {area?.source === 'city' ? (
+              {inRoom ? null : area?.source !== 'shared' ? (
                 <Banner
                   action={{ label: copy.heat.shareArea, onPress: () => router.push('/location') }}
-                  message={copy.city.body}
+                  message={area ? copy.city.body : copy.heat.noArea}
                 />
               ) : !session ? (
                 <Banner
@@ -135,9 +146,12 @@ export function HotSheet(props: HotSheetProps) {
                   message={copy.heat.signInToCount}
                 />
               ) : null}
+              {inRoom ? (
+                <Button label={copy.rooms.invite} onPress={() => router.push('/room')} variant="secondary" />
+              ) : null}
               {quiet ? (
                 <EmptyState body={empty.body} title={empty.title}>
-                  <Button label={copy.heat.empty.invite} onPress={invite} />
+                  {inRoom ? null : <Button label={copy.heat.empty.invite} onPress={invite} />}
                   {scope === 'near' ? (
                     <Button label={copy.heat.empty.seeAll} onPress={() => setScope('all')} variant="secondary" />
                   ) : null}
@@ -146,9 +160,15 @@ export function HotSheet(props: HotSheetProps) {
               {quiet && rows.length ? (
                 <View>
                   <Text accessibilityRole="header" style={styles.section}>
-                    {copy.heat.trending}
+                    {others ? copy.heat.elsewhere : copy.heat.trending}
                   </Text>
-                  <Text style={styles.subtitle}>{copy.heat.trendingNote}</Text>
+                  <Text style={styles.subtitle}>
+                    {others?.source === 'seeker-sample'
+                      ? `${sampleWords.subtitle(others.sampleSize)}. ${sampleWords.note}`
+                      : others
+                        ? copy.heat.elsewhereNote
+                        : copy.heat.trendingNote}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -166,6 +186,12 @@ export function HotSheet(props: HotSheetProps) {
       )}
     </BottomSheet>
   )
+}
+
+/** Says whose buys they are: a sample of public trades is never counted like people on Thermal. */
+function tokenRows({ hot, source }: Heat): Omit<TokenRowProps, 'onPress'>[] {
+  const buyers = source === 'seeker-sample' ? copy.heat.sample.buyers : copy.heat.buyers
+  return hot.map((t) => ({ ...t, detail: [buyers(t.buyers), t.trend].filter(Boolean).join(' · ') }))
 }
 
 /** One token can have several trending pools. Keeps the first. */
