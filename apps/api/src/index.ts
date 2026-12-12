@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { describeConfig, loadConfig } from './config.js';
 import { deleteExpiredNonces } from './db/nonces.js';
+import { migrate } from './db/migrate.js';
 import { createPostgresDb } from './db/postgres.js';
 import type { Db } from './db/types.js';
 import { loadDotEnv } from './env.js';
@@ -36,6 +37,17 @@ if ((config.JWT_SECRET?.length ?? 32) < 32) log.warn('JWT_SECRET is short: use a
 
 if (db) {
   scheduler.register('nonce-cleanup', 60 * 60 * 1000, () => deleteExpiredNonces(db, Math.floor(Date.now() / 1000)));
+}
+
+// Tables must exist before the first request. A failure stops the start, so the health check fails the deploy.
+if (db) {
+  try {
+    const applied = await migrate(db);
+    log.info('database ready', { applied });
+  } catch (err) {
+    log.error('migration failed', errorFields(err));
+    process.exit(1);
+  }
 }
 
 const server = serve({ fetch: app.fetch, port: config.PORT, hostname: '0.0.0.0' }, (info) => {
