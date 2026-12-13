@@ -119,7 +119,7 @@ export const copy = {
     noArea: "Share your rough area to see what's hot nearby.",
     elsewhere: 'What Seeker owners are buying',
     elsewhereNote: 'From everywhere, not just near you.',
-    footer: 'Heat from verified people. Market data by CoinGecko. On-chain data by GeckoTerminal.',
+    footer: 'Heat from verified people. Data by CoinGecko API. On-chain data by GeckoTerminal.',
     source: 'Data: CoinGecko',
     shareArea: 'Share my rough area',
     signInToCount: 'Sign in to count on the map',
@@ -130,7 +130,7 @@ export const copy = {
       note: 'Not people on Thermal, and not near you.',
       buyers: (buyers: number) => `${buyers} in the sample`,
       empty: 'Nothing here right now. A token shows once at least 3 of them have bought it.',
-      footer: 'Public on-chain trades. Market data by CoinGecko. On-chain data by GeckoTerminal.',
+      footer: 'Public on-chain trades. Data by CoinGecko API. On-chain data by GeckoTerminal.',
     },
   },
 
@@ -488,7 +488,7 @@ export const copy = {
     deleteYes: 'Yes, delete it',
     keep: 'Keep my data',
     privacy: 'Privacy policy',
-    about: 'Market data provided by CoinGecko',
+    about: 'Data by CoinGecko API',
     changeCity: 'Change city',
     alerts: 'Heat alerts',
     alertsBody:

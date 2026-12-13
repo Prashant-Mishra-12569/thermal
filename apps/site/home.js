@@ -71,7 +71,7 @@ async function showLive() {
   )
   $('#live-source').textContent =
     (sample ? 'A random sample of Seeker owners, counted from their public trades. ' : 'Verified people on Thermal. ') +
-    `Data by CoinGecko, read ${timeAgo(heat.updatedAt)}.`
+    `Data by CoinGecko API, read ${timeAgo(heat.updatedAt)}.`
 
   const most = Math.max(...hot.map((t) => t.buyers))
   $('#live-row').replaceChildren(
