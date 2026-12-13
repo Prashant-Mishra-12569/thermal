@@ -101,6 +101,14 @@ describe('still holding', () => {
     expect(await hot()).toEqual({ JUP: [3, null] });
   });
 
+  it('does not go silent because one newcomer was not checked yet, and never counts them', async () => {
+    await buyers(Array.from({ length: 12 }, () => 100));
+    await job().run();
+    await buyers([100]);
+    clock += 61_000;
+    expect(await hot()).toEqual({ JUP: [13, 12] });
+  });
+
   it('compares with everything bought this week', async () => {
     const wallets = await buyers([15, 15, 15, 15]);
     await seedBuy(db, wallets[0]!, JUP, T - 3 * 24 * HOUR, 100);

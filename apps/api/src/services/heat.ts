@@ -39,6 +39,8 @@ const SPARE = 10;
 const MOVES = 6;
 const TOP_HOT = 3;
 const NEAR_RINGS = 2;
+/** With this share of the buyers checked, the answer is good enough. New buyers join all the time. */
+const ENOUGH_CHECKED = 0.9;
 /** Thermal's own people fill "All Seekers" as soon as they have this many tokens to show. */
 const ENOUGH_HOT = 5;
 const PRESENCE_TTL = 24 * 3600;
@@ -203,7 +205,9 @@ type Summary = Pick<HeatResult, 'cells' | 'people'> & { hot: TokenCount[] };
 
 /** The buyers are whole blocks, so this count gives away as little as theirs. */
 function countHolding(buyers: ReadonlySet<string>, holds: ReadonlyMap<string, boolean> | undefined): TokenCount['holding'] {
-  if (!holds || [...buyers].some((wallet) => !holds.has(wallet))) return null;
+  const checked = [...buyers].filter((wallet) => holds?.has(wallet)).length;
+  if (!holds || checked < buyers.size * ENOUGH_CHECKED) return null;
+  // Someone who was not checked yet does not count, so this is never too high.
   const count = [...buyers].filter((wallet) => holds.get(wallet)).length;
   return count >= K_ANON ? count : 'few';
 }

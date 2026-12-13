@@ -142,15 +142,17 @@ function Direction({ title, rows, mood }: { title: string; rows: readonly Move[]
       <Text accessibilityRole="header" style={styles.name}>
         {title}
       </Text>
-      {rows.map((row) => (
-        <TokenRow
-          {...row}
-          detail={copy.coins.balance(String(row.boughtToday ?? few), String(row.soldToday ?? few))}
-          heat={HEAT[mood]}
-          key={row.mint}
-          onPress={() => router.push({ pathname: '/token/[mint]', params: { mint: row.mint } })}
-        />
-      ))}
+      <View style={styles.list}>
+        {rows.map((row) => (
+          <TokenRow
+            {...row}
+            detail={copy.coins.balance(String(row.boughtToday ?? few), String(row.soldToday ?? few))}
+            heat={HEAT[mood]}
+            key={row.mint}
+            onPress={() => router.push({ pathname: '/token/[mint]', params: { mint: row.mint } })}
+          />
+        ))}
+      </View>
     </View>
   )
 }
@@ -179,5 +181,12 @@ const styles = StyleSheet.create({
   worth: { ...numeric('body'), color: colors.ink },
   meter: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   moves: { gap: spacing.xs, marginTop: spacing.xxl },
-  direction: { marginTop: spacing.md },
+  direction: { gap: spacing.sm, marginTop: spacing.md },
+  list: {
+    ...elevation.card,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs,
+  },
 })

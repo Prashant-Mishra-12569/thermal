@@ -63,7 +63,8 @@ export function People({ size, holding, gone, seed, asking = false }: PeopleProp
   const still = useReducedMotion()
   const count = Math.min(size, MOST)
   const rows = Math.ceil(count / COLS)
-  const width = R * 2 + (COLS - 0.5) * STEP_X - STEP_X + STEP_X / 2
+  // Every other row sits half a place to the right.
+  const width = R * 2 + (COLS - 0.5) * STEP_X
   const height = R * 2 + (rows - 1) * STEP_Y
   const order = shuffled(count, seed)
   const warm = order.slice(0, holding)
