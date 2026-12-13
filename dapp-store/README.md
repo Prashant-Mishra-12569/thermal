@@ -18,6 +18,8 @@ Thermal is a calm map of what real people around you are buying on Solana.
 
 Each glowing hexagon is a group of at least three verified people. Seeker owners are verified with their Seeker Genesis Token. Warmer and taller means more of them bought something recently.
 
+Someone sends you a coin on X or Telegram? Tap Share, pick Thermal, and see how many of 150 real Seeker owners bought it and how many still have it. My coins does the same for what you own, and tells you when people start to leave.
+
 Tap a token and see it as one hexagon. Problem sides run hot and break away: can you sell it, can more be made, who holds it, how much money is in it, how long has it been trading, is the price running wild. Plain words, with data by CoinGecko and GeckoTerminal.
 
 Like what you see? Hold the button to buy with SOL, USDC or SKR through Jupiter, and approve it in your own wallet. Thermal never holds your money or your keys.
@@ -30,7 +32,7 @@ Not financial advice.
 
 ## What's new
 
-First release.
+Ask the Seekers: share any post or link to Thermal and see whether real people bought the coin. My coins: what the crowd does with the coins you own, with an alert and a widget.
 
 ## Assets
 

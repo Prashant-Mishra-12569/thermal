@@ -14,9 +14,18 @@ vi.mock('@maplibre/maplibre-react-native', async () => (await import('@/src/test
 vi.mock('expo-image', () => ({ Image: () => null }))
 vi.mock('expo-haptics', () => ({}))
 vi.mock('react-native-android-widget', () => ({ requestPinWidget: fakeGlance.pin }))
-const fakeGlance = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), pin: vi.fn() }))
-vi.mock('@/src/glance/background', () => ({ turnOnAlerts: fakeGlance.on, turnOffAlerts: fakeGlance.off }))
-vi.mock('@/src/glance/widget', () => ({ WIDGET_NAME: 'W' }))
+const fakeGlance = vi.hoisted(() => ({
+  on: vi.fn(),
+  off: vi.fn(),
+  pin: vi.fn(),
+  refresh: vi.fn(async () => undefined),
+}))
+vi.mock('@/src/glance/background', () => ({
+  turnOnAlerts: fakeGlance.on,
+  turnOffAlerts: fakeGlance.off,
+  refreshWidgets: fakeGlance.refresh,
+}))
+vi.mock('@/src/glance/widget', () => ({ WIDGET_NAME: 'W', COINS_WIDGET: 'C' }))
 vi.mock('expo-constants', () => ({ default: {} }))
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), dismissAll: vi.fn() }))
 vi.mock('expo-router', () => ({ useRouter: () => nav }))

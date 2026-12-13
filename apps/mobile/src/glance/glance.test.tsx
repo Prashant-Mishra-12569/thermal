@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Heat, Room } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
 import { useApp } from '@/src/state/app-store'
-import { lookForSpike, refreshWidget, turnOffAlerts, turnOnAlerts } from './background'
+import { lookForLeaving, lookForSpike, refreshWidgets, turnOffAlerts, turnOnAlerts } from './background'
 import { drawField, headerOf, placeBlooms } from './field'
 import { loadGlance } from './glance'
 import { findSpike, isQuietHour, mayTell } from './spike'
 import { GlanceWidget } from './widget'
 
-const fake = vi.hoisted(() => ({ heat: vi.fn(), trending: vi.fn() }))
+const fake = vi.hoisted(() => ({ heat: vi.fn(), trending: vi.fn(), coins: vi.fn() }))
 vi.mock('@/src/services', () => ({ api: fake }))
 const phone = vi.hoisted(() => ({
   schedule: vi.fn(async (_: unknown) => 'id'),
@@ -17,7 +17,7 @@ const phone = vi.hoisted(() => ({
   register: vi.fn(async () => undefined),
   unregister: vi.fn(async () => undefined),
   registered: vi.fn(async () => true),
-  widgets: vi.fn(async () => [{ height: 180 }] as unknown[]),
+  widgets: vi.fn(async (name: string) => (name === 'HotNearYou' ? [{ height: 180 }] : []) as unknown[]),
   draw: vi.fn(),
 }))
 vi.mock('expo-notifications', () => ({
@@ -70,7 +70,7 @@ const ROOM = { id: 'R', name: 'Hall B', endsAt: NOON.getTime() / 1000 + 3600 } a
 beforeEach(() => {
   vi.clearAllMocks()
   phone.permission.mockResolvedValue({ granted: true })
-  phone.widgets.mockResolvedValue([{ height: 180 }])
+  phone.widgets.mockImplementation(async (name: string) => (name === 'HotNearYou' ? [{ height: 180 }] : []))
   fake.heat.mockResolvedValue(heat())
   useApp.setState({ alerts: 'on', told: [], area: { source: 'shared', cell: 'CELL' }, room: null })
 })
@@ -111,10 +111,10 @@ describe('what the widget shows', () => {
 
   it('asks the server nothing when there is no widget', async () => {
     phone.widgets.mockResolvedValue([])
-    await refreshWidget()
+    await refreshWidgets()
     expect(fake.heat).not.toHaveBeenCalled()
-    phone.widgets.mockResolvedValue([{ height: 180 }])
-    await refreshWidget()
+    phone.widgets.mockImplementation(async (name: string) => (name === 'HotNearYou' ? [{ height: 180 }] : []))
+    await refreshWidgets()
     expect(phone.draw).toHaveBeenCalledOnce()
   })
 })
@@ -234,7 +234,7 @@ describe('looking around in the background', () => {
   it('survives a server that does not answer', async () => {
     fake.heat.mockRejectedValue(new Error('offline'))
     expect(await lookForSpike(NOON)).toBe(false)
-    await refreshWidget()
+    await refreshWidgets()
     expect(phone.draw).not.toHaveBeenCalled()
   })
 
@@ -247,5 +247,42 @@ describe('looking around in the background', () => {
     expect(phone.schedule).toHaveBeenCalledOnce()
     await turnOffAlerts()
     expect(phone.unregister).toHaveBeenCalledOnce()
+  })
+})
+
+describe('looking after own coins', () => {
+  const own = [
+    {
+      mint: 'A',
+      symbol: 'JUP',
+      valueUsd: 50,
+      crowd: { source: 'seeker-sample', size: 150, boughtToday: null, soldToday: 4 },
+    },
+  ]
+
+  it('tells when people are leaving one, and looks once an hour', async () => {
+    useApp.setState({ session: { address: 'W', tier: 'wallet' }, coinsAt: 0 })
+    fake.coins.mockResolvedValue(own)
+    expect(await lookForLeaving(NOON)).toBe(true)
+    expect(phone.schedule).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        content: expect.objectContaining({ title: 'People are leaving JUP', data: { url: '/token/A' } }),
+      }),
+    )
+    expect(await lookForLeaving(new Date(NOON.getTime() + 30 * 60_000))).toBe(false)
+    expect(fake.coins).toHaveBeenCalledOnce()
+    // An hour later it looks again, but has already said it.
+    expect(await lookForLeaving(new Date(NOON.getTime() + 61 * 60_000))).toBe(false)
+    expect(fake.coins).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks nothing at night, without a wallet, or with alerts off', async () => {
+    useApp.setState({ session: null, coinsAt: 0 })
+    await lookForLeaving(NOON)
+    useApp.setState({ session: { address: 'W', tier: 'wallet' } })
+    await lookForLeaving(at(2))
+    useApp.setState({ alerts: 'off' })
+    await lookForLeaving(NOON)
+    expect(fake.coins).not.toHaveBeenCalled()
   })
 })

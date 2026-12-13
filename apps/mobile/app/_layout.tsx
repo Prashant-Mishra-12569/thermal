@@ -11,7 +11,7 @@ import { useEffect } from 'react'
 import { StyleSheet } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { CrashScreen } from '@/src/components'
-import { refreshWidget } from '@/src/glance/background'
+import { refreshWidgets } from '@/src/glance/background'
 import { watchConnection } from '@/src/offline/watch-connection'
 import { useSaved } from '@/src/saved/store'
 import { useAppReady } from '@/src/state/use-app-ready'
@@ -48,7 +48,7 @@ export default function RootLayout() {
   }, [ready, url, tapped])
 
   useEffect(() => {
-    if (ready) void refreshWidget().catch(() => undefined)
+    if (ready) void refreshWidgets().catch(() => undefined)
   }, [ready])
 
   if (!ready) return null

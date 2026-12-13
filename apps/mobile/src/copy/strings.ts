@@ -342,6 +342,89 @@ export const copy = {
     joined: (room: string) => ({ lead: "You're in ", name: room, rest: ". Here's what the room is buying." }),
   },
 
+  /** Everyone who asks gets the same people for an answer. */
+  crowd: {
+    who: (source: 'community' | 'seeker-sample', size: number | null) =>
+      source === 'community' ? 'people on Thermal' : size ? `${size} Seeker owners` : 'Seeker owners',
+    bought: (buyers: number, who: string, token: string) => `${buyers} of ${who} bought ${token} this week.`,
+    boughtPlain: (buyers: number, who: string, token: string) => `${buyers} ${who} bought ${token} this week.`,
+    hardly: (who: string, token: string) => `Hardly any of ${who} bought ${token} this week.`,
+    still: {
+      all: 'All of them still have it.',
+      some: (n: number) => `${n} still have it.`,
+      few: 'Fewer than 3 still have it.',
+    },
+    soldToday: (n: number) => `${n} sold today`,
+    boughtToday: (n: number) => `${n} bought today`,
+    holds: (n: number, of: number) => `${n} of ${of} still have it`,
+    quiet: 'Quiet today',
+    nobody: 'Hardly anyone here has it',
+    paid: {
+      even: (price: string) => `They paid about ${price}, close to the price now.`,
+      up: (price: string, pct: string) => `They paid about ${price}. That is up ${pct} now.`,
+      down: (price: string, pct: string) => `They paid about ${price}. That is down ${pct} now.`,
+    },
+    rule: 'We never show groups of 1 or 2. So "hardly any" can also be nobody.',
+    sample:
+      'A random sample of Genesis Token holders, counted from their public trades. Moving a coin, for example to stake it, is not selling.',
+    picture: (lit: number, of: number) => `Picture: ${lit} of ${of} places are lit.`,
+    share: 'Share this answer',
+    link: (url: string) => `Asked on Thermal: ${url}`,
+  },
+
+  ask: {
+    bar: 'Ask about a coin',
+    title: 'Ask the Seekers',
+    body: 'Paste a link, a post or an address. We ask real Seeker owners if they bought it, and if they kept it.',
+    placeholder: 'Link, address or $name',
+    paste: 'Paste',
+    ask: 'Ask them',
+    asking: 'Asking 150 Seeker owners…',
+    nothing: {
+      title: 'We found no Solana coin in that.',
+      body: 'Try the address of the coin, or a link from pump.fun, DexScreener, Jupiter or GeckoTerminal.',
+      post: 'We opened the post, but it names no coin. Pictures cannot be read.',
+    },
+    empty: 'There is nothing to paste. Copy a link or an address first.',
+    several: 'Which one?',
+    copies: {
+      title: (count: number, name: string) => `${count} coins are called ${name}.`,
+      body: 'Anyone can copy a name. The one real people bought is on top.',
+    },
+    best: 'Real people bought this one',
+    listed: 'Listed on CoinGecko',
+    copy: 'May be a copy',
+    tip: {
+      title: 'Works inside X and Telegram',
+      body: 'Tap Share on a post and pick Thermal. Or select any text, open the menu, and tap Ask the Seekers.',
+    },
+  },
+
+  coins: {
+    open: 'My coins',
+    title: 'My coins',
+    body: 'What real people do with the coins you own.',
+    signIn: { title: 'Connect your wallet', body: 'We read your coins to compare, and keep nothing.' },
+    empty: 'No coins worth $1 or more in this wallet yet. Below is what everyone else is doing.',
+    leaving: 'People are leaving',
+    arriving: 'People are coming in',
+    you: {
+      less: (pct: string) => `You paid ${pct} less than they did`,
+      more: (pct: string) => `You paid ${pct} more than they did`,
+      same: 'You paid about the same as they did',
+    },
+    worth: (usd: string) => `${usd} in your wallet`,
+    moves: 'Where Seeker owners are moving',
+    movesBody: (size: number | null) =>
+      size ? `${size} sampled owners, the last 24 hours.` : 'Sampled owners, the last 24 hours.',
+    movesOwn: 'People on Thermal, the last 24 hours.',
+    in: 'Coming in',
+    out: 'Leaving',
+    stillMoves: 'Nothing clear right now. A coin shows here once 3 or more people move the same way.',
+    few: 'fewer than 3',
+    balance: (bought: string, sold: string) => `${bought} bought, ${sold} sold`,
+  },
+
   /** Shown by the phone itself, also when the app is closed. */
   alerts: {
     channel: 'Heat around you',
@@ -350,9 +433,11 @@ export const copy = {
     roomTitle: (room: string) => `Hot in ${room} 🔥`,
     body: (people: number, symbol: string) =>
       `${people} people bought ${symbol} in the last hour. Tap to see its safety check.`,
+    leavingTitle: (symbol: string) => `People are leaving ${symbol}`,
+    leavingBody: (n: number, who: string) => `${n} of ${who} sold today. You still have it.`,
     hello: {
       title: 'Alerts are on',
-      body: 'We tell you when 3 or more people around you buy the same token.',
+      body: 'We tell you when people around you buy the same token, or leave one of your coins.',
     },
     denied: 'Your phone blocks notifications from Thermal. You can allow them in the phone settings.',
   },
@@ -363,6 +448,11 @@ export const copy = {
     everywhere: 'Everywhere',
     sample: 'Sample',
     source: 'Data: CoinGecko',
+    coins: 'My coins',
+    coinsEmpty: 'Connect your wallet in Thermal',
+    sold: (n: number) => `${n} sold`,
+    bought: (n: number) => `${n} bought`,
+    hold: (n: number, of: number) => `${n}/${of} hold`,
   },
 
   settings: {
@@ -379,9 +469,11 @@ export const copy = {
     about: 'Market data provided by CoinGecko',
     changeCity: 'Change city',
     alerts: 'Heat alerts',
-    alertsBody: 'When 3 or more people around you buy the same token. At most 3 a day, never at night.',
-    alertsNoArea: 'Share your rough area or join a room first.',
-    widget: 'Add the home screen widget',
+    alertsBody:
+      'When 3 or more people around you buy the same token, or leave a coin you own. At most 3 a day, never at night.',
+    alertsNoArea: 'Connect your wallet, share your rough area or join a room first.',
+    widget: 'Add the widget: hot near you',
+    coinsWidget: 'Add the widget: my coins',
     widgetFailed: 'Long-press your home screen, choose Widgets, then Thermal.',
     skr: 'SKR holder',
     room: 'Room',

@@ -29,8 +29,9 @@ const heatColor = (h) => HEAT.find(([stop]) => h >= stop)[1]
 /** Width of a token's hexagon in px. `h` compares its buyers with the first one's. */
 const bloomSize = (h) => Math.min(1, innerWidth / 1300 + 0.3) * (78 + 122 * Math.sqrt(h))
 
-const fetchJson = async (path) => {
-  const response = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(20_000) })
+const fetchJson = async (path, body) => {
+  const send = body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}
+  const response = await fetch(`${API}${path}`, { ...send, signal: AbortSignal.timeout(25_000) })
   if (!response.ok) throw new Error(String(response.status))
   return response.json()
 }
@@ -134,6 +135,54 @@ function setSides(checks) {
   })
 }
 
+/** One hexagon for everyone who was asked. Which ones are lit says nothing: nobody has a place of their own. */
+function drawPeople(size, holding, gone, seed) {
+  const cols = 25
+  const stepX = 19
+  const stepY = 16.5
+  const rows = Math.ceil(size / cols)
+  let state = [...seed].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261)
+  const order = Array.from({ length: size }, (_, i) => i)
+  for (let i = size - 1; i > 0; i--) {
+    state = Math.imul(state ^ (state >>> 15), 2246822507) ^ Math.imul(state ^ (state >>> 13), 3266489909)
+    const j = (state >>> 0) % (i + 1)
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  const kept = new Set(order.slice(0, holding))
+  const left = new Set(order.slice(holding, holding + gone))
+  const svg = $('#people')
+  svg.setAttribute('viewBox', `0 0 ${cols * stepX + 12} ${rows * stepY + 6}`)
+  svg.replaceChildren(
+    ...order.map((_, i) => {
+      const row = Math.floor(i / cols)
+      const x = 11 + (i % cols) * stepX + (row % 2 ? stepX / 2 : 0)
+      const place = shape('polygon', { points: points(x, 11 + row * stepY, 10), class: kept.has(i) ? 'kept' : left.has(i) ? 'left' : 'cold' })
+      place.style.transitionDelay = `${(i % 7) * 60}ms`
+      return place
+    }),
+  )
+}
+
+function showCrowd(crowd, symbol) {
+  const line = $('#crowd')
+  const note = $('#people-note')
+  if (!crowd?.size) {
+    line.textContent = note.textContent = ''
+    $('#people').replaceChildren()
+    return
+  }
+  const { buyers, holding, size } = crowd
+  const kept = typeof holding === 'number' ? Math.min(holding, buyers) : holding === 'few' ? 0 : (buyers ?? 0)
+  line.textContent = buyers
+    ? `${buyers} of ${size} Seeker owners bought it this week.` +
+      (typeof holding === 'number' ? (holding >= buyers ? ' All of them still have it.' : ` ${holding} still have it.`) : holding === 'few' ? ' Fewer than 3 still have it.' : '')
+    : `Hardly any of ${size} Seeker owners bought it this week.`
+  note.textContent = buyers
+    ? `One hexagon for each owner we asked. The warm ones bought ${symbol}.`
+    : 'One hexagon for each owner we asked. We never show groups of 1 or 2, so this can also be nobody.'
+  drawPeople(Math.min(size, 150), kept, (buyers ?? 0) - kept, symbol)
+}
+
 let wanted = null
 async function pick(mint, scroll = false) {
   wanted = mint
@@ -146,12 +195,16 @@ async function pick(mint, scroll = false) {
   $('#verdict-body').textContent = 'Selling $10 on paper, reading the token on chain, counting its owners.'
   $('#reasons').replaceChildren()
   setSides([])
+  showCrowd({ size: 150, buyers: 0 }, name)
+  $('#crowd').textContent = 'Asking 150 Seeker owners…'
+  $('#people-note').textContent = ''
   try {
-    const { safety, token } = await fetchJson(`/token/${encodeURIComponent(mint)}`)
+    const { safety, token, crowd } = await fetchJson(`/token/${encodeURIComponent(mint)}`)
     // A newer choice wins.
     if (wanted !== mint) return
     const problems = [...safety.checks.filter((c) => c.level === 'risk'), ...safety.checks.filter((c) => c.level === 'warn')]
     setSides(safety.checks)
+    showCrowd(crowd, token.symbol ?? name)
     $('#verdict-title').textContent = VERDICT[safety.verdict] ?? 'Be careful'
     const count = problems.length
     $('#verdict-body').textContent = count
@@ -163,6 +216,7 @@ async function pick(mint, scroll = false) {
     )
   } catch {
     if (wanted !== mint) return
+    showCrowd(null, name)
     $('#verdict-title').textContent = 'No answer right now'
     $('#verdict-body').textContent = 'Our server or CoinGecko did not answer. Pick the token again in a moment.'
   } finally {
@@ -209,6 +263,48 @@ async function showPicker() {
 buildHexagon()
 setSides([])
 $('#verdict-title').textContent = 'Pick a token'
+
+$('#ask').addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const field = $('#ask-text')
+  const typed = field.value.trim()
+  if (!typed) return field.focus()
+  // A bare name is fine here.
+  const text = /^[a-z][a-z0-9]{1,11}$/i.test(typed) ? `$${typed}` : typed
+  wanted = 'asking'
+  $('#verdict').setAttribute('aria-busy', 'true')
+  $('#verdict-title').textContent = 'Looking for the coin'
+  $('#verdict-body').textContent = ''
+  $('#reasons').replaceChildren()
+  setSides([])
+  showCrowd(null, '')
+  const answer = await fetchJson('/ask', { text }).catch(() => null)
+  if (wanted !== 'asking') return
+  $('#verdict').setAttribute('aria-busy', 'false')
+  const [coin] = answer?.coins ?? []
+  if (!coin) {
+    $('#verdict-title').textContent = answer ? 'No Solana coin in that' : 'No answer right now'
+    $('#verdict-body').textContent = answer
+      ? answer.readPost
+        ? 'We opened the post, but it names no coin. Pictures cannot be read.'
+        : 'Try the address of the coin, or a link from pump.fun, DexScreener or Jupiter.'
+      : 'Please try again in a moment.'
+    return
+  }
+  // Copies of a name come along, so people can look at them too. The one real people bought is first.
+  for (const c of answer.coins) addToPicker(c.mint, c.sameName > 1 ? `${c.symbol} ${c.mint.slice(0, 4)}` : (c.symbol ?? c.mint.slice(0, 4)))
+  await pick(coin.mint)
+  if (coin.sameName > 1 && wanted === coin.mint) {
+    $('#verdict-body').textContent += ` ${coin.sameName} coins use this name. This is the one real people bought, or the best known.`
+  }
+})
+
+// Someone shared an answer from the app.
+const sharedCoin = new URLSearchParams(location.search).get('coin')
+if (sharedCoin && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(sharedCoin)) {
+  addToPicker(sharedCoin, 'Shared with you')
+  void pick(sharedCoin, true)
+}
 void showPicker()
 
 // Cold hexagons hold the place until the numbers are here.

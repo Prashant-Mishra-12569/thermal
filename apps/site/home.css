@@ -73,6 +73,22 @@ main.page { max-width: none; padding: 0; }
 #reasons [data-level='risk'] b::before, #reasons [data-level='warn'] b::before { content: ''; display: inline-block; width: 0.72em; height: 0.83em; margin-right: 0.55em; background: var(--heat2); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 #reasons [data-level='risk'] b::before { background: var(--heat4); }
 
+#ask { display: flex; gap: 8px; margin: 0 0 18px; max-width: 620px; }
+#ask input { flex: 1; min-width: 0; font: 400 18px/1.2 'Geist', sans-serif; color: var(--paper); background: #231e1a; border: 1.5px solid #57504a; border-radius: 18px; padding: 18px 20px; }
+#ask input::placeholder { color: #a49b90; }
+#ask input:focus-visible, #ask button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#ask button { font: 600 18px/1 'Geist', sans-serif; color: var(--ink); background: var(--heat3); border: 0; border-radius: 18px; padding: 0 24px; cursor: pointer; white-space: nowrap; }
+#ask button:hover { background: var(--heat2); }
+#verdict #crowd { color: var(--paper); font-size: clamp(26px, 2.3vw, 36px); line-height: 1.12; margin: 0 0 20px; }
+#crowd:empty { display: none; }
+.pictures { display: grid; justify-items: center; gap: 26px; }
+#people { width: 100%; max-width: 520px; height: auto; }
+#people polygon { transition: fill 0.5s, stroke 0.5s; }
+#people .cold { fill: #2b2520; }
+#people .kept { fill: var(--heat3); }
+#people .left { fill: transparent; stroke: var(--heat3); stroke-width: 1.6; }
+#people-note { color: #a49b90; font-size: 15px; max-width: 34em; margin: 0; text-align: center; }
+
 /* ---------- three people ---------- */
 .three { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px 60px; align-items: center; padding-block: clamp(90px, 11vw, 180px); }
 .three h2, .walk h2, .ask h2, .last h2 { font-size: clamp(42px, 6.2vw, 96px); line-height: 0.96; margin: 0 0 24px; text-wrap: balance; }
@@ -128,8 +144,9 @@ footer.wide nav { display: flex; gap: 20px; }
   .hero { min-height: 0; }
   #live { padding-top: 170px; }
   .inspect, .three { grid-template-columns: 1fr; }
-  .inspect #hexagon { order: -1; }
-  #safety h2 { margin-top: 10px; }
+  #ask { flex-wrap: wrap; }
+  #ask input { flex-basis: 100%; }
+  #ask button { padding: 18px 24px; }
   .ask dl { grid-template-columns: 1fr; }
   .ask dt { border-bottom: 0; padding-bottom: 4px; }
   .ask dd { padding-top: 0; }

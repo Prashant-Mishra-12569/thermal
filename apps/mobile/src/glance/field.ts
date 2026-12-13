@@ -6,8 +6,8 @@ import { colors, heatColor, heatRamp } from '@/src/theme/tokens'
 export type Look = 'light' | 'dark'
 
 export const LOOKS = {
-  light: { ground: colors.paper, tile: '#F1ECE4', words: colors.ink, quiet: colors.ink2 },
-  dark: { ground: '#171310', tile: '#25201B', words: colors.paper, quiet: '#B5ADA3' },
+  light: { ground: colors.paper, tile: '#F1ECE4', ash: '#CFC7BB', words: colors.ink, quiet: colors.ink2 },
+  dark: { ground: '#171310', tile: '#25201B', ash: '#9A9187', words: colors.paper, quiet: '#B5ADA3' },
 } as const
 
 export interface Bloom {
@@ -15,6 +15,7 @@ export interface Bloom {
   y: number
   /** Distance from the middle to a tip, in dp. Grows with the number of buyers. */
   r: number
+  /** 0 is burnt out: grey, and it warms nothing. */
   heat: number
 }
 
@@ -101,7 +102,7 @@ function warmth(x: number, y: number, blooms: readonly Bloom[]): number {
 
 /** The whole picture as SVG. The words are put on top by Android, so they follow the font size of the phone. */
 export function drawField(width: number, height: number, blooms: readonly Bloom[], look: Look): string {
-  const { tile } = LOOKS[look]
+  const { tile, ash } = LOOKS[look]
   const stepX = (TILE * 2 + GAP) * HEX_RATIO
   const stepY = (TILE * 2 + GAP) * 0.75
   const tiles: string[] = []
@@ -118,7 +119,7 @@ export function drawField(width: number, height: number, blooms: readonly Bloom[
     }
   }
   const large = blooms.map(({ x, y, r, heat }) => {
-    const color = heatColor(heat)
+    const color = heat > 0 ? heatColor(heat) : ash
     const corner = Math.max(6, r * 0.16)
     return `<polygon points="${hexPoints(round(x), round(y), r - corner / 2)}" fill="${color}" stroke="${color}" stroke-width="${round(corner)}" stroke-linejoin="round"/>`
   })

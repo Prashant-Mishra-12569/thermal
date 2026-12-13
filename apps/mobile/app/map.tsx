@@ -1,17 +1,19 @@
 import { useIsFocused, useRouter } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
-import { BackHandler, Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
+import Svg, { Circle, Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Mark } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { byHeat } from '@/src/heat/area'
 import { useCheckIn } from '@/src/heat/use-check-in'
 import { useHeat, useTrending } from '@/src/heat/use-heat'
-import { links } from '@/src/links'
 import { HeatMap, HOME_ZOOM, type HeatMapHandle } from '@/src/map/heat-map'
 import { zoomStep } from '@/src/map/hexes'
+import { CoinsIcon } from '@/src/crowd/coins-icon'
 import { LocateButton } from '@/src/map/locate-button'
+import { SourceTag } from '@/src/map/source-tag'
 import { OfflineNote } from '@/src/offline/offline-note'
 import { HotSheet } from '@/src/sheets/hot-sheet'
 import { useApp } from '@/src/state/app-store'
@@ -101,16 +103,31 @@ export default function MapScreen() {
             <Mark size={30} />
           </Pressable>
           <Pressable
-            accessibilityRole="link"
-            hitSlop={10}
-            onPress={() => void Linking.openURL(links.coingecko)}
-            style={styles.source}
+            accessibilityLabel={copy.ask.bar}
+            accessibilityRole="button"
+            onPress={() => router.push('/ask')}
+            style={({ pressed }) => [styles.ask, pressed && styles.pressed]}
           >
-            <Text style={styles.sourceLabel}>{copy.heat.source}</Text>
+            <Svg aria-hidden height={20} viewBox="0 0 20 20" width={20}>
+              <Circle cx={8.5} cy={8.5} fill="none" r={5.6} stroke={colors.ink} strokeWidth={1.9} />
+              <Path d="M12.8 12.8 L17 17" stroke={colors.ink} strokeLinecap="round" strokeWidth={1.9} />
+            </Svg>
+            <Text numberOfLines={1} style={styles.askLabel}>
+              {copy.ask.bar}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel={copy.coins.open}
+            accessibilityRole="button"
+            onPress={() => router.push('/coins')}
+            style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+          >
+            <CoinsIcon />
           </Pressable>
         </View>
         {offline ? <OfflineNote updatedAt={heat?.updatedAt} /> : null}
       </View>
+      <SourceTag sheetTop={sheetTop} screenHeight={height} />
       <LocateButton
         label={
           area?.source === 'shared'
@@ -152,7 +169,20 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
   },
-  bar: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  bar: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
+  ask: {
+    ...elevation.card,
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.chip,
+    flex: 1,
+    flexDirection: 'row',
+    gap: spacing.sm,
+    height: touch.min,
+    paddingHorizontal: spacing.lg,
+  },
+  askLabel: { ...typography.lead, color: colors.ink2, flexShrink: 1 },
+  pressed: { opacity: 0.7 },
   avatar: {
     ...elevation.card,
     alignItems: 'center',
@@ -165,12 +195,4 @@ const styles = StyleSheet.create({
     width: touch.min,
   },
   seeker: { borderColor: colors.seekerGold },
-  source: {
-    ...elevation.card,
-    backgroundColor: colors.surface,
-    borderRadius: radius.chip,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  sourceLabel: { ...typography.caption, color: colors.ink },
 })

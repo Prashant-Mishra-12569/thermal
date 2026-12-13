@@ -5,6 +5,7 @@ import { CORNER, drawField, headerOf, LOOKS, placeBlooms, type Bloom, type Look 
 import type { Glance, GlanceRow } from './glance'
 
 export const WIDGET_NAME = 'HotNearYou'
+export const COINS_WIDGET = 'MyCoins'
 
 /** File names of the fonts in app.json, without the ending. */
 const SERIF = 'InstrumentSerif_400Regular'
@@ -39,12 +40,13 @@ export function GlanceWidget({ glance, width, height, look }: GlanceWidgetProps)
     width,
     height,
     rows.map((r) => r.heat),
-  )
+  ).map((bloom, i) => ({ ...bloom, heat: rows[i]!.warmth ?? bloom.heat }))
   const header = headerOf(height)
   return (
     <OverlapWidget
       accessibilityLabel={rows.length ? `${glance?.title}: ${rows.map((r) => r.symbol).join(', ')}` : copy.widget.name}
-      clickAction="OPEN_APP"
+      clickAction="OPEN_URI"
+      clickActionData={{ uri: rows.some((r) => r.warmth !== undefined) ? 'thermal://coins' : 'thermal://map' }}
       style={{ backgroundColor: ground, borderRadius: CORNER, height: 'match_parent', width: 'match_parent' }}
     >
       <SvgWidget style={{ height, width }} svg={drawField(width, height, blooms, look)} />
@@ -78,12 +80,13 @@ export function GlanceWidget({ glance, width, height, look }: GlanceWidgetProps)
 }
 
 /** The words on one hexagon. Always dark: every colour of the heat ramp is made for that. */
-function Token({ bloom: { x, y, r }, row: { mint, symbol, buyers } }: { bloom: Bloom; row: GlanceRow }) {
+function Token({ bloom: { x, y, r }, row: { mint, symbol, buyers, line } }: { bloom: Bloom; row: GlanceRow }) {
   'use no memo'
   const size = r * 2
+  const words = line ?? (buyers === null ? '' : copy.heat.buyers(buyers))
   return (
     <FlexWidget
-      accessibilityLabel={buyers === null ? symbol : `${symbol}, ${copy.heat.buyers(buyers)}`}
+      accessibilityLabel={[symbol, words].filter(Boolean).join(', ')}
       clickAction="OPEN_URI"
       clickActionData={{ uri: `thermal://token/${mint}` }}
       style={{
@@ -108,12 +111,12 @@ function Token({ bloom: { x, y, r }, row: { mint, symbol, buyers } }: { bloom: B
         text={symbol}
         truncate="END"
       />
-      {buyers === null ? null : (
+      {words === '' ? null : (
         <TextWidget
           allowFontScaling={false}
           maxLines={1}
           style={{ color: colors.ink, fontFamily: SANS, fontSize: Math.round(Math.max(9, r * 0.22)) }}
-          text={copy.heat.buyers(buyers)}
+          text={words}
         />
       )}
     </FlexWidget>

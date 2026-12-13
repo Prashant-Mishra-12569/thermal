@@ -1,5 +1,6 @@
-import type { Heat, HeatQuery, Trending } from '@/src/api/schemas'
+import type { Crowd, Heat, HeatQuery, OwnCoin, Trending } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
+import { moodOf } from '@/src/crowd/words'
 
 /** What fits in one look: the widget, and the alerts. Pure logic, so it can run without any screen. */
 export interface Glance {
@@ -17,8 +18,12 @@ export interface GlanceRow {
   /** Null for tokens that are only trending. */
   buyers: number | null
   change24h: number | null
-  /** From 0 to 1, compared with the first row. */
+  /** From 0 to 1, compared with the first row. Also the size. */
   heat: number
+  /** Said under the name instead of the number of buyers. */
+  line?: string
+  /** Its colour, when that says something else than its size. 0 is burnt out: people are leaving. */
+  warmth?: number
 }
 
 export interface GlanceApi {
@@ -68,6 +73,46 @@ export async function loadGlance(api: GlanceApi, cell: string | undefined, now: 
       buyers: null,
       change24h: p.change24h,
       heat: 0.3,
+    })),
+    at: now,
+  }
+}
+
+const WARMTH = { leaving: 0, steady: 0.5, arriving: 0.9 } as const
+
+function shortLine(crowd: Crowd | null): string {
+  const { widget } = copy
+  const mood = moodOf(crowd)
+  if (mood === 'leaving') return widget.sold(crowd!.soldToday!)
+  if (mood === 'arriving') return widget.bought(crowd!.boughtToday!)
+  return crowd?.buyers && typeof crowd.holding === 'number' ? widget.hold(crowd.holding, crowd.buyers) : ''
+}
+
+/** The user's own coins: as large as they are worth, as warm as the crowd is about them. */
+export async function loadCoinsGlance(
+  api: { coins(): Promise<OwnCoin[]> },
+  signedIn: boolean,
+  now: number,
+): Promise<Glance> {
+  if (!signedIn) return { title: copy.widget.coins, note: copy.widget.coinsEmpty, rows: [], at: now }
+  const coins = (await api.coins()).filter((c) => c.symbol !== null)
+  // Whatever people are leaving has to be seen, however small it is.
+  const leaving = coins.filter((c) => moodOf(c.crowd) === 'leaving')
+  const shown = [...leaving, ...coins.filter((c) => !leaving.includes(c))]
+    .slice(0, ROWS)
+    .sort((a, b) => b.valueUsd - a.valueUsd)
+  const most = Math.max(0.01, ...shown.map((c) => c.valueUsd))
+  return {
+    title: copy.widget.coins,
+    note: null,
+    rows: shown.map((c) => ({
+      mint: c.mint,
+      symbol: c.symbol!,
+      buyers: null,
+      change24h: c.change24h,
+      heat: 0.2 + 0.7 * Math.sqrt(c.valueUsd / most),
+      line: shortLine(c.crowd),
+      warmth: WARMTH[moodOf(c.crowd)],
     })),
     at: now,
   }

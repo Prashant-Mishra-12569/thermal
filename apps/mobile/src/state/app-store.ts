@@ -47,6 +47,8 @@ interface AppState {
   alerts: 'unset' | 'on' | 'off'
   /** Alerts of the last day, so nobody hears the same thing twice. */
   told: Told[]
+  /** When the phone last looked at the user's own coins, in epoch ms. */
+  coinsAt: number
   finishOnboarding(): void
   setArea(area: Area): void
   signedIn(session: Session): void
@@ -60,6 +62,7 @@ interface AppState {
   setUnsureBuy(buy: UnsureBuy | null): void
   setAlerts(alerts: 'on' | 'off'): void
   setTold(told: Told[]): void
+  setCoinsAt(at: number): void
   forgetEverything(): void
 }
 
@@ -79,6 +82,7 @@ export const useApp = create<AppState>()(
       unsureBuy: null,
       alerts: 'unset',
       told: [],
+      coinsAt: 0,
       finishOnboarding: () => set({ onboarded: true }),
       setArea: (area) => set({ area }),
       signedIn: (session) => {
@@ -110,9 +114,10 @@ export const useApp = create<AppState>()(
       setUnsureBuy: (unsureBuy) => set({ unsureBuy }),
       setAlerts: (alerts) => set({ alerts }),
       setTold: (told) => set({ told }),
+      setCoinsAt: (coinsAt) => set({ coinsAt }),
       forgetEverything: () => {
         get().signedOut()
-        set({ area: null, unsureBuy: null, alerts: 'unset', told: [] })
+        set({ area: null, unsureBuy: null, alerts: 'unset', told: [], coinsAt: 0 })
       },
     }),
     { name: 'thermal.app', version: 1, storage: createJSONStorage(() => AsyncStorage) },

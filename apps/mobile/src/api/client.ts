@@ -1,10 +1,13 @@
 import type { z } from 'zod'
 import { ApiError } from './errors'
 import {
+  answerSchema,
   balancesSchema,
+  coinsSchema,
   executeSchema,
   heatSchema,
   meSchema,
+  movesSchema,
   nonceResponseSchema,
   okResponseSchema,
   orderSchema,
@@ -13,6 +16,7 @@ import {
   tokenBundleSchema,
   trendingSchema,
   verifyResponseSchema,
+  type Answer,
   type Balances,
   type ExecuteResult,
   type Heat,
@@ -20,8 +24,10 @@ import {
   type HeatWindow,
   type Me,
   type MePatch,
+  type Moves,
   type Order,
   type OrderRequest,
+  type OwnCoin,
   type Room,
   type SignInInput,
   type SignInOutput,
@@ -56,6 +62,12 @@ export interface ApiClient {
   }
   token(mint: string, options: { cell?: string; window: HeatWindow }): Promise<TokenBundle>
   balances(): Promise<Balances>
+  /** Finds the coins in links, posts, addresses and names. Send clues only, never a whole message. */
+  ask(clues: string): Promise<Answer>
+  /** The user's own coins, and what the crowd does with them. */
+  coins(): Promise<OwnCoin[]>
+  /** Where people are going, and what they are leaving. */
+  moves(): Promise<Moves>
   swap: {
     /** A price and a transaction to sign. Spends nothing. */
     order(request: OrderRequest): Promise<Order>
@@ -189,6 +201,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         timeoutMs: TOKEN_TIMEOUT_MS,
       })
     },
+    ask: (text) => request('POST', '/ask', { schema: answerSchema, body: { text }, timeoutMs: TOKEN_TIMEOUT_MS }),
+    coins: async () =>
+      (await request('GET', '/me/coins', { schema: coinsSchema, auth: true, timeoutMs: TOKEN_TIMEOUT_MS })).coins,
+    moves: () => request('GET', '/crowd', { schema: movesSchema, auth: 'optional' }),
     balances: () => request('GET', '/wallet/balances', { schema: balancesSchema, auth: true }),
     swap: {
       order: (body) =>

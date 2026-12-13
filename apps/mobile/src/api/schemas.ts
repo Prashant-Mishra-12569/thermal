@@ -92,6 +92,59 @@ export const trendingSchema = z.object({
 /** A level this build doesn't know is shown as plain information, never as good. */
 const levelSchema = z.enum(['ok', 'warn', 'risk', 'info']).catch('info')
 
+const sourceSchema = z.enum(['community', 'seeker-sample'])
+
+/** What one group of people did with one token. Null counts mean fewer than 3, zero included. */
+export const crowdSchema = z.object({
+  source: sourceSchema,
+  /** How many people were looked at. */
+  size: z.number().nullable(),
+  /** This week. */
+  buyers: z.number().nullable(),
+  holding: z.union([z.number(), z.literal('few')]).nullable(),
+  boughtToday: z.number().nullable(),
+  soldToday: z.number().nullable(),
+  /** What they paid on average, in USD. */
+  paid: z.number().nullable(),
+})
+
+const moveSchema = crowdSchema.extend(tokenFields)
+export const movesSchema = z.object({
+  source: sourceSchema,
+  size: z.number().nullable(),
+  arriving: z.array(moveSchema),
+  leaving: z.array(moveSchema),
+  updatedAt: z.number(),
+})
+
+export const answerSchema = z.object({
+  coins: z.array(
+    z.object({
+      ...tokenFields,
+      crowd: crowdSchema.nullable(),
+      /** Coins that use this name. Above 1, the name proves nothing. */
+      sameName: z.number(),
+      listed: z.boolean().nullable(),
+    }),
+  ),
+  /** There was only a name, no address. */
+  byName: z.boolean(),
+  readPost: z.boolean(),
+})
+
+export const coinsSchema = z.object({
+  coins: z.array(
+    z.object({
+      ...tokenFields,
+      amount: z.number(),
+      valueUsd: z.number(),
+      /** What the user paid on average, in USD. */
+      paid: z.number().nullable(),
+      crowd: crowdSchema.nullable(),
+    }),
+  ),
+})
+
 export const tokenBundleSchema = z.object({
   token: z.object({ ...tokenFields, decimals: z.number().nullable() }),
   /** Last 24 hours, oldest first. `t` is unix seconds, `p` is USD. */
@@ -101,6 +154,8 @@ export const tokenBundleSchema = z.object({
     trend: z.string().nullable(),
     area: z.enum(['near', 'region', 'all']),
   }),
+  /** Missing from older servers. */
+  crowd: crowdSchema.nullish(),
   // Strict on purpose: a verdict we don't know must never pass as a good one.
   safety: z.object({
     verdict: z.enum(['healthy', 'careful', 'red']),
@@ -163,6 +218,12 @@ export type Trending = z.infer<typeof trendingSchema>
 export type TokenBundle = z.infer<typeof tokenBundleSchema>
 export type SafetyCheck = TokenBundle['safety']['checks'][number]
 export type Balances = z.infer<typeof balancesSchema>
+export type Crowd = z.infer<typeof crowdSchema>
+export type Moves = z.infer<typeof movesSchema>
+export type Move = Moves['arriving'][number]
+export type Answer = z.infer<typeof answerSchema>
+export type AskedCoin = Answer['coins'][number]
+export type OwnCoin = z.infer<typeof coinsSchema>['coins'][number]
 export type Order = z.infer<typeof orderSchema>
 export type ExecuteResult = z.infer<typeof executeSchema>
 export type PayToken = 'SOL' | 'USDC' | 'SKR'

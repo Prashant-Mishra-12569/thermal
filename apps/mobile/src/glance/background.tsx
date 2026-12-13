@@ -12,9 +12,9 @@ import { copy } from '@/src/copy/strings'
 import { api } from '@/src/services'
 import { useApp } from '@/src/state/app-store'
 import { colors } from '@/src/theme/tokens'
-import { loadGlance, type Glance } from './glance'
-import { findSpike, mayTell, recent } from './spike'
-import { glanceWidget, WIDGET_NAME } from './widget'
+import { loadCoinsGlance, loadGlance, type Glance } from './glance'
+import { findLeaving, findSpike, mayTell, recent } from './spike'
+import { COINS_WIDGET, glanceWidget, WIDGET_NAME } from './widget'
 
 const TASK = 'thermal.look-around'
 const CHANNEL = 'heat'
@@ -27,20 +27,40 @@ async function settings() {
   return useApp.getState()
 }
 
-async function glanceNow(): Promise<Glance | null> {
-  const { area } = await settings()
+async function glanceNow(widget: string): Promise<Glance | null> {
+  const { area, session } = await settings()
+  if (widget === COINS_WIDGET) return loadCoinsGlance(api, session !== null, Date.now()).catch(() => null)
   return loadGlance(api, area?.cell, Date.now()).catch(() => null)
 }
 
-export async function refreshWidget(): Promise<void> {
-  if ((await getWidgetInfo(WIDGET_NAME)).length === 0) return
-  const glance = await glanceNow()
-  // Nothing new: what is on the home screen says how old it is.
-  if (!glance) return
-  await requestWidgetUpdate({
-    widgetName: WIDGET_NAME,
-    renderWidget: ({ width, height }) => glanceWidget({ glance, height, width }),
-  })
+/** Both widgets, when they are on the home screen. */
+export async function refreshWidgets(): Promise<void> {
+  for (const widgetName of [WIDGET_NAME, COINS_WIDGET]) {
+    if ((await getWidgetInfo(widgetName)).length === 0) continue
+    const glance = await glanceNow(widgetName)
+    // Nothing new: what is on the home screen says how old it is.
+    if (!glance) continue
+    await requestWidgetUpdate({
+      widgetName,
+      renderWidget: ({ width, height }) => glanceWidget({ glance, height, width }),
+    })
+  }
+}
+
+/** Own coins change slowly, and looking costs two calls for everyone's plan. */
+const COINS_EVERY_MS = 55 * 60_000
+
+/** Whether real people are leaving a coin the user owns. At most one alert, and at most one look an hour. */
+export async function lookForLeaving(now = new Date()): Promise<boolean> {
+  const { alerts, told, session, coinsAt } = await settings()
+  if (alerts !== 'on' || !session || !mayTell(told, now) || now.getTime() - coinsAt < COINS_EVERY_MS) return false
+  useApp.getState().setCoinsAt(now.getTime())
+  const coins = await api.coins().catch(() => null)
+  const leaving = coins && findLeaving(coins, told, now.getTime())
+  if (!leaving) return false
+  await notify(leaving.title, leaving.body, `/token/${leaving.mint}`)
+  useApp.getState().setTold([...recent(told, now.getTime()), { mint: leaving.key, at: now.getTime() }])
+  return true
 }
 
 /**
@@ -105,8 +125,9 @@ export function registerBackground(): void {
 
   TaskManager.defineTask(TASK, async () => {
     try {
-      await lookForSpike()
-      await refreshWidget()
+      // The user's own money comes first.
+      if (!(await lookForLeaving())) await lookForSpike()
+      await refreshWidgets()
       return BackgroundTask.BackgroundTaskResult.Success
     } catch {
       return BackgroundTask.BackgroundTaskResult.Failed
@@ -115,9 +136,9 @@ export function registerBackground(): void {
 
   registerWidgetTaskHandler(async ({ widgetAction, widgetInfo, renderWidget }) => {
     if (widgetAction === 'WIDGET_DELETED' || widgetAction === 'WIDGET_CLICK') return
-    const { height, width } = widgetInfo
+    const { height, width, widgetName } = widgetInfo
     if (widgetAction === 'WIDGET_ADDED') renderWidget(glanceWidget({ glance: null, height, width }))
-    const glance = await glanceNow()
+    const glance = await glanceNow(widgetName)
     // Without an answer the last one stays. It says how old it is.
     if (glance) renderWidget(glanceWidget({ glance, height, width }))
   })

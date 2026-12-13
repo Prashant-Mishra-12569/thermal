@@ -14,6 +14,7 @@ import {
   TokenIcon,
 } from '@/src/components'
 import { copy } from '@/src/copy/strings'
+import { CrowdCard } from '@/src/crowd/crowd-card'
 import { BackButton } from '@/src/nav/back-button'
 import { OfflineNote } from '@/src/offline/offline-note'
 import { useOffline } from '@/src/offline/use-offline'
@@ -93,7 +94,7 @@ function Stale({ updatedAt }: { updatedAt: number }) {
 }
 
 function Details({ data, label }: { data: TokenBundle; label: string }) {
-  const { token, chart, local, safety, pool } = data
+  const { token, chart, local, crowd, safety, pool } = data
   const change = token.change24h === null ? null : copy.token.change(formatPct(token.change24h, { signed: true }))
   return (
     <>
@@ -115,6 +116,7 @@ function Details({ data, label }: { data: TokenBundle; label: string }) {
         </Text>
         {change ? <Text style={styles.change}>{change}</Text> : null}
       </View>
+      {crowd ? <CrowdCard crowd={crowd} label={label} mint={token.mint} price={token.price} /> : null}
       <PriceChart points={chart} />
       {local.buyers === null ? null : <Local buyers={local.buyers} area={local.area} trend={local.trend} />}
       <SafetyCard

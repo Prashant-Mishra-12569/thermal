@@ -1,5 +1,6 @@
-import type { Heat } from '@/src/api/schemas'
+import type { Heat, OwnCoin } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
+import { moodOf } from '@/src/crowd/words'
 
 const HOUR = 3600_000
 const DAY = 24 * HOUR
@@ -9,6 +10,9 @@ const AGAIN_AFTER = 12 * HOUR
 /** Local time. Nobody wants to be woken by a coin. */
 const QUIET_FROM = 22
 const QUIET_UNTIL = 8
+
+/** Smaller amounts are not worth a buzz. */
+const WORTH_A_WORD_USD = 5
 
 /** An alert that was shown. Kept on the phone only. */
 export interface Told {
@@ -49,4 +53,35 @@ export function findSpike(heat: Heat, told: readonly Told[], now: number, room: 
       ? copy.alerts.regionTitle
       : copy.alerts.nearTitle
   return { mint: token.mint, title, body: copy.alerts.body(token.buyers, token.symbol!) }
+}
+
+/** Alerts about leaving are remembered apart from those about buying. */
+const leavingKey = (mint: string) => `leaving:${mint}`
+
+/**
+ * One of the user's own coins that more people sold than bought today. At least three people sold it, or the
+ * server would not say. The most valuable one first, so a forgotten airdrop never rings.
+ */
+export function findLeaving(
+  coins: readonly OwnCoin[],
+  told: readonly Told[],
+  now: number,
+): (Spike & { key: string }) | null {
+  const coin = [...coins]
+    .sort((a, b) => b.valueUsd - a.valueUsd)
+    .find(
+      (c) =>
+        c.symbol !== null &&
+        c.valueUsd >= WORTH_A_WORD_USD &&
+        moodOf(c.crowd) === 'leaving' &&
+        !told.some((x) => x.mint === leavingKey(c.mint) && now - x.at < AGAIN_AFTER),
+    )
+  if (!coin?.crowd?.soldToday) return null
+  const who = copy.crowd.who(coin.crowd.source, coin.crowd.size)
+  return {
+    key: leavingKey(coin.mint),
+    mint: coin.mint,
+    title: copy.alerts.leavingTitle(coin.symbol!),
+    body: copy.alerts.leavingBody(coin.crowd.soldToday, who),
+  }
 }

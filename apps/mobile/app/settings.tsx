@@ -7,8 +7,8 @@ import { requestPinWidget } from 'react-native-android-widget'
 import type { MePatch } from '@/src/api'
 import { Banner, Button, ListCard, ListRow, Nudge, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
-import { turnOffAlerts, turnOnAlerts } from '@/src/glance/background'
-import { WIDGET_NAME } from '@/src/glance/widget'
+import { refreshWidgets, turnOffAlerts, turnOnAlerts } from '@/src/glance/background'
+import { COINS_WIDGET, WIDGET_NAME } from '@/src/glance/widget'
 import { links } from '@/src/links'
 import { forgetTiles } from '@/src/map/forget-tiles'
 import { BackButton } from '@/src/nav/back-button'
@@ -65,11 +65,10 @@ export default function Settings() {
       if (!on) setNotice(copy.alerts.denied)
     })
 
-  const addWidget = () =>
+  const addWidget = (widgetName: string) =>
     run(async () => {
       // Some home screens do not let an app ask.
-      if (!(await requestPinWidget({ widgetName: WIDGET_NAME }).catch(() => false)))
-        setNotice(copy.settings.widgetFailed)
+      if (!(await requestPinWidget({ widgetName }).catch(() => false))) setNotice(copy.settings.widgetFailed)
     })
 
   const toggleGhost = (next: boolean) =>
@@ -84,6 +83,8 @@ export default function Settings() {
       await wallet.disconnect().catch(() => undefined)
       await tokens.clear()
       signedOut()
+      // Their coins must not stay on the home screen.
+      void refreshWidgets().catch(() => undefined)
       // Balances, quotes, opened tokens and the profile. The map belongs to nobody.
       queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'heat' && queryKey[0] !== 'trending' })
     })
@@ -94,6 +95,7 @@ export default function Settings() {
       await wallet.disconnect().catch(() => undefined)
       await turnOffAlerts().catch(() => undefined)
       forgetEverything()
+      void refreshWidgets().catch(() => undefined)
       queryClient.clear()
       // The map pictures kept on the phone show where someone has been looking.
       await forgetTiles()
@@ -101,7 +103,7 @@ export default function Settings() {
       router.replace('/location')
     })
 
-  const canAlert = area?.source === 'shared' || room !== null
+  const canAlert = area?.source === 'shared' || room !== null || session !== null
   const short = session ? `${session.address.slice(0, 4)}…${session.address.slice(-4)}` : ''
   return (
     <Screen>
@@ -140,7 +142,10 @@ export default function Settings() {
             value={room?.name ?? copy.settings.noRoom}
           />
         ) : null}
-        <ListRow disabled={busy} onPress={() => void addWidget()} title={copy.settings.widget} />
+        <ListRow disabled={busy} onPress={() => void addWidget(WIDGET_NAME)} title={copy.settings.widget} />
+        {session ? (
+          <ListRow disabled={busy} onPress={() => void addWidget(COINS_WIDGET)} title={copy.settings.coinsWidget} />
+        ) : null}
       </ListCard>
       <View style={[styles.card, styles.row]}>
         <View style={styles.words}>
