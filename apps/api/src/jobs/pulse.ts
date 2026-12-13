@@ -40,6 +40,8 @@ const MAX_TRADES_A_WEEK = 25 * 7;
 const MAX_PAGES = 3;
 /** The pace is set in services/holders; this only keeps slow answers from lowering it. */
 const CONCURRENCY = 8;
+/** Wallets a run may read when they have to be read from the beginning. */
+const CATCH_UP = 50;
 /** Failures in a row that end a run: CoinGecko is probably down. */
 const MAX_FAILURES = 5;
 /** A wallet that could not be read waits this long, so it does not take the place of others. */
@@ -162,7 +164,10 @@ export function createPulse(deps: PulseDeps): Pulse {
     const most = Math.ceil((size * PULSE_EVERY_MS * 1.5) / (READ_EVERY * 1000));
     for (const [wallet, at] of failedAt) if (at <= nowSec() - RETRY_AFTER) failedAt.delete(wallet);
     const all = await listDueSample(db, nowSec() - READ_EVERY + DRIFT);
-    const due = all.filter((w) => !failedAt.has(w.wallet)).slice(0, most);
+    const ready = all.filter((w) => !failedAt.has(w.wallet));
+    // After a change that needs the whole week again, counts are off until everyone was read. So that goes faster.
+    const behind = ready.filter((w) => w.cursor === 0).length;
+    const due = ready.slice(0, Math.max(most, Math.min(CATCH_UP, behind)));
     const count = { due: due.length, saved: 0, failed: 0 };
     let failuresInRow = 0;
     for (const { wallet, cursor } of due) {
