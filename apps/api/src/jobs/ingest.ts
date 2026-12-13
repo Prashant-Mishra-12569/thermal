@@ -57,11 +57,11 @@ export function createIngestor({ db, coingecko, logger, now = Date.now }: Ingest
         ? to - MAX_TRADE_SPAN_MS / 1000
         : Math.max(to - READ_BACK, cursor === null ? 0 : cursor - READ_OVERLAP);
 
-    const { trades, txHashes, buys, cut, rows } = await readTrades(coingecko, wallet, { from, to, maxPages: MAX_PAGES });
+    const { trades, txHashes, buys, sells, cut, rows } = await readTrades(coingecko, wallet, { from, to, maxPages: MAX_PAGES });
     if (cut) logger.warn('ingest: too many trades, oldest skipped', { wallet: shortAddress(wallet), rows });
 
     const upgrade = tier === 'explorer' && hasTradeHistory(trades);
-    const saved = await saveIngest(db, wallet, { txHashes, buys, cursor: to, upgrade });
+    const saved = await saveIngest(db, wallet, { txHashes, buys, sells, cursor: to, upgrade });
     return saved ? 'saved' : 'skipped';
   }
 

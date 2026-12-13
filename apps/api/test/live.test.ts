@@ -40,7 +40,7 @@ describe.skipIf(process.env.RUN_LIVE !== '1')('live services', () => {
   });
 
   it('a real token bundle has all its parts', async () => {
-    const heat = { token: async () => ({ buyers: null, trend: null, area: 'all' as const }) };
+    const heat = { token: async () => ({ buyers: null, trend: null, area: 'all' as const }), crowd: async () => null };
     const jupiter = createJupiter({ apiKey: config.JUPITER_API_KEY, logger: silentLogger });
     const tokens = createTokens({ coingecko, market: createMarket({ coingecko }), heat, chain, jupiter, now });
     const bundle = await tokens.bundle(BONK, { scope: 'all' }, '24h');

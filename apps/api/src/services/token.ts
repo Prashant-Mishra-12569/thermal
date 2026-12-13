@@ -22,7 +22,7 @@ import { PartCache } from '../lib/parts.js';
 import { FixedWindowLimiter } from '../lib/ratelimit.js';
 import type { ChainService } from './chain.js';
 import { CoinGeckoError, type CoinGeckoService } from './coingecko.js';
-import type { HeatScope, HeatService, LocalStats } from './heat.js';
+import type { CrowdStats, HeatScope, HeatService, LocalStats } from './heat.js';
 import { JupiterError, type JupiterService } from './jupiter.js';
 import type { MarketService, TokenDetails } from './market.js';
 
@@ -41,6 +41,8 @@ export interface TokenBundle {
   /** Last 24 h, oldest first. `t` is the start of the hour (unix seconds), `p` its closing price in USD. */
   chart: { t: number; p: number }[] | null;
   local: LocalStats;
+  /** The same people for every token and every window: who bought it this week, and who still has it. */
+  crowd: CrowdStats | null;
   safety: { verdict: Verdict; checks: SafetyCheck[]; someUnavailable: boolean };
   pool: { address: string; dex: string | null; url: string } | null;
   /** Unix seconds when the token and pool data was loaded. */
@@ -135,7 +137,7 @@ const earliest = (dates: readonly (string | null)[]): string | null =>
 export interface TokenDeps {
   coingecko: Pick<CoinGeckoService, 'cg'>;
   market: Pick<MarketService, 'getTokens'>;
-  heat: Pick<HeatService, 'token'>;
+  heat: Pick<HeatService, 'token' | 'crowd'>;
   chain: Pick<ChainService, 'getMint' | 'getHolderKinds'>;
   jupiter: Pick<JupiterService, 'order'>;
   /** Epoch ms. */
@@ -324,7 +326,7 @@ export function createTokens({ coingecko, market, heat, chain, jupiter, now, wai
 
       const infoPart = info(mint);
       const { price, decimals } = t?.value?.details ?? { price: null, decimals: null };
-      const [i, tokenInfo, onChain, h, sale, past, c, e, sample, prices, local] = await Promise.all([
+      const [i, tokenInfo, onChain, h, sale, past, c, e, sample, prices, local, crowd] = await Promise.all([
         infoPart,
         infoPart.then((p) => withAuthorities(mint, p?.value)),
         chain.getMint(mint).catch(() => null),
@@ -338,6 +340,7 @@ export function createTokens({ coingecko, market, heat, chain, jupiter, now, wai
         heat
           .token(mint, scope, window)
           .catch((): LocalStats => ({ buyers: null, trend: null, area: scope.scope === 'all' ? 'all' : 'near' })),
+        heat.crowd(mint).catch(() => null),
       ]);
 
       const found = t?.value ?? null;
@@ -374,6 +377,7 @@ export function createTokens({ coingecko, market, heat, chain, jupiter, now, wai
         },
         chart: points.length ? points : null,
         local,
+        crowd,
         safety: {
           verdict: card.verdict,
           checks: card.checks,

@@ -165,6 +165,7 @@ describe('GET /v1/token/:mint', () => {
         { t: hour, p: 10 },
       ],
       local: { buyers: null, trend: null, area: 'all' },
+      crowd: null,
       safety: { verdict: 'healthy', checks: expect.any(Array), someUnavailable: false },
       pool: {
         address: 'poolB',

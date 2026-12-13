@@ -18,10 +18,11 @@ import {
   type TrendLabel,
 } from '@thermal/shared';
 import { cellToParent, getResolution, gridDisk } from 'h3-js';
-import { loadHolders, type Holders } from '../db/holdings.js';
+import { loadHolders, loadPaid, type Holders, type Paid } from '../db/holdings.js';
 import { listPresent } from '../db/presence.js';
 import { loadSample, type Sample } from '../db/pulse.js';
 import { loadRoomPeople, type RoomPeople } from '../db/rooms.js';
+import { listSells } from '../db/sells.js';
 import { listBuys } from '../db/trades.js';
 import type { Db } from '../db/types.js';
 import { isInsideDisk, nestedBlocks, toBlocks, type Block, type Located } from '../lib/blocks.js';
@@ -34,6 +35,8 @@ const TOP_CACHE_MS = 5 * 60_000;
 const MAX_HOT = 20;
 /** Looked up as well, to fill the places of those left out. */
 const SPARE = 10;
+/** In each direction. */
+const MOVES = 6;
 const TOP_HOT = 3;
 const NEAR_RINGS = 2;
 /** Thermal's own people fill "All Seekers" as soon as they have this many tokens to show. */
@@ -347,6 +350,72 @@ function answer(view: HeatView, scope: HeatScope, window: HeatWindow, res: CellR
  */
 export const showSample = (community: number, sample: number): boolean => community < ENOUGH_HOT && sample > community;
 
+/** What one group of people did with one token. Every count is null below 3, zero included. */
+export interface CrowdStats {
+  source: HeatSource;
+  /** How many people were looked at. Null when fewer than 3. */
+  size: number | null;
+  /** Bought it this week. */
+  buyers: number | null;
+  /** And how many of those still have it, or only moved it, for example to stake it. */
+  holding: TokenCount['holding'];
+  boughtToday: number | null;
+  soldToday: number | null;
+  /** What they paid on average this week, in USD, rounded. */
+  paid: number | null;
+}
+type Crowd = Map<string, Omit<CrowdStats, 'source' | 'size'>>;
+
+/** Three digits: enough to compare with, too few to find somebody's trade by. */
+const rounded = (n: number): number => Number(n.toPrecision(3));
+
+/** Every token that enough of these people bought or sold. Built from whole blocks, like everything else. */
+export function buildCrowd(input: {
+  wallets: readonly ScopeWallet[];
+  buys: readonly BuyEvent[];
+  sells: readonly BuyEvent[];
+  holders: Holders;
+  paid: Paid;
+  asOf: number;
+}): Crowd {
+  const { wallets, holders, paid, asOf } = input;
+  const standings = new Map(wallets.map((w) => [w.wallet, { cell: null, trust: tierWeight(w.tier) }]));
+  const known = (events: readonly BuyEvent[]) => events.filter((e) => standings.has(e.wallet));
+  const bought = splitByToken(known(input.buys), standings, asOf);
+  const sold = splitByToken(known(input.sells), standings, asOf);
+  const count = (blocks: ByWindow | undefined, window: HeatWindow) => walletsOf(blocks?.[window] ?? []).size || null;
+
+  const crowd: Crowd = new Map();
+  for (const mint of new Set([...bought.keys(), ...sold.keys()])) {
+    const buyers = walletsOf(bought.get(mint)?.['7d'] ?? []);
+    const prices = [...buyers].flatMap((w) => paid.get(mint)?.get(w) ?? []);
+    const amount = prices.reduce((sum, p) => sum + p.amount, 0);
+    const stats = {
+      buyers: buyers.size || null,
+      holding: buyers.size ? countHolding(buyers, holders.get(mint)) : null,
+      boughtToday: count(bought.get(mint), '24h'),
+      soldToday: count(sold.get(mint), '24h'),
+      paid: prices.length >= K_ANON && amount > 0 ? rounded(prices.reduce((sum, p) => sum + p.usd, 0) / amount) : null,
+    };
+    if (stats.buyers || stats.soldToday) crowd.set(mint, stats);
+  }
+  return crowd;
+}
+
+export interface Move extends TokenDetails, CrowdStats {
+  mint: string;
+}
+
+export interface Moves {
+  source: HeatSource;
+  size: number | null;
+  /** More people bought than sold in the last 24 hours, the clearest first. */
+  arriving: Move[];
+  leaving: Move[];
+  /** Unix seconds. */
+  updatedAt: number;
+}
+
 /** People on Thermal only. */
 export interface LocalStats {
   /** Null when fewer than 3. */
@@ -378,6 +447,9 @@ export interface HeatService {
   room(roomId: string, window: HeatWindow): Promise<HeatResult>;
   top(cell: string): Promise<Pick<HeatResult, 'hot' | 'updatedAt'>>;
   token(mint: string, scope: HeatScope, window: HeatWindow): Promise<LocalStats>;
+  /** What people did with one token. Null while there is nobody to ask. */
+  crowd(mint: string): Promise<CrowdStats | null>;
+  moves(): Promise<Moves>;
 }
 
 export interface HeatDeps {
@@ -392,6 +464,8 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
   const views = new TtlCache<{
     view: HeatView;
     sample: SampleView;
+    /** People on Thermal, and the sample. Never added up. */
+    crowds: { community: Crowd; sample: Crowd };
     updatedAt: number;
     results: Map<string, Promise<HeatResult>>;
   }>({ now });
@@ -425,13 +499,21 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
     views.wrap('view', CACHE_MS, async () => {
       const { updatedAt, asOf, weekAgo } = clock();
       const presentSince = asOf - PRESENCE_TTL;
-      const [present, buys, sample, holders] = await Promise.all([
+      const [present, buys, sample, holders, sells, sampleSells, paid] = await Promise.all([
         listPresent(db, presentSince),
         listBuys(db, weekAgo, presentSince),
         loadSample(db, weekAgo),
         loadHolders(db, weekAgo, updatedAt - HOLDING_MAX_AGE),
+        listSells(db, 'sells', weekAgo),
+        listSells(db, 'pulse_sells', weekAgo),
+        loadPaid(db, weekAgo),
       ]);
+      const sampled = sample.wallets.map((wallet): ScopeWallet => ({ wallet, tier: 'seeker' }));
       return {
+        crowds: {
+          community: buildCrowd({ wallets: present, buys, sells, holders, paid, asOf }),
+          sample: buildCrowd({ wallets: sampled, buys: sample.buys, sells: sampleSells, holders, paid, asOf }),
+        },
         view: buildView(present, buys, asOf, holders),
         sample: buildSampleView(sample, asOf, holders),
         updatedAt,
@@ -480,9 +562,51 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
     };
   }
 
+  /** Thermal's own people speak for a token as soon as enough of them bought it. */
+  async function crowd(mint: string): Promise<CrowdStats | null> {
+    const { view, sample, crowds } = await currentView();
+    const none = { buyers: null, holding: null, boughtToday: null, soldToday: null, paid: null };
+    const own = crowds.community.get(mint);
+    if (own?.buyers) {
+      const size = view.present.length >= K_ANON ? view.present.length : null;
+      return { source: 'community', size, ...own };
+    }
+    if (sample.size < K_ANON) return null;
+    return { source: 'seeker-sample', size: sample.size, ...(crowds.sample.get(mint) ?? none) };
+  }
+
+  const movesCache = new TtlCache<Moves>({ now });
+  const moves = () =>
+    movesCache.wrap('moves', CACHE_MS, async (): Promise<Moves> => {
+      const { view, sample, crowds, updatedAt } = await currentView();
+      const active = (c: Crowd) => [...c.values()].filter((t) => t.boughtToday || t.soldToday).length;
+      const own = !showSample(active(crowds.community), active(crowds.sample));
+      const source: HeatSource = own ? 'community' : 'seeker-sample';
+      const size = own ? (view.present.length >= K_ANON ? view.present.length : null) : sample.size;
+      const balance = (t: { boughtToday: number | null; soldToday: number | null }) => (t.boughtToday ?? 0) - (t.soldToday ?? 0);
+      const all = [...(own ? crowds.community : crowds.sample)].filter(([mint, t]) => balance(t) !== 0 && !isExcludedMint(mint));
+      all.sort(([, a], [, b]) => Math.abs(balance(b)) - Math.abs(balance(a)));
+      const some = all.slice(0, MAX_HOT + SPARE);
+      const details = await market.getTokens([WSOL_MINT, ...some.map(([mint]) => mint)]);
+      const solPrice = details.get(WSOL_MINT)?.price ?? null;
+      const rows = some.flatMap(([mint, stats]): Move[] => {
+        const token = details.get(mint);
+        return token?.symbol && !isParked(token, solPrice) ? [{ mint, ...token, source, size, ...stats }] : [];
+      });
+      return {
+        source,
+        size,
+        arriving: rows.filter((r) => balance(r) > 0).slice(0, MOVES),
+        leaving: rows.filter((r) => balance(r) < 0).slice(0, MOVES),
+        updatedAt: (!own && sample.readAt) || updatedAt,
+      };
+    });
+
   return {
     heat,
     room,
+    crowd,
+    moves,
     top: (cell) =>
       tops.wrap(cell, TOP_CACHE_MS, async () => {
         const { hot, updatedAt } = await heat({ scope: 'near', cell }, '24h', 7);

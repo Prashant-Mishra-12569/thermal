@@ -12,11 +12,13 @@ const EXPECTED_TABLES = [
   'presence',
   'pulse_budget',
   'pulse_opt_outs',
+  'pulse_sells',
   'pulse_trades',
   'pulse_wallets',
   'room_members',
   'rooms',
   'schema_migrations',
+  'sells',
   'trades',
   'users',
 ];
@@ -61,7 +63,9 @@ describe('migrations', () => {
     expect(rows.map((r) => r.indexname)).toEqual([
       'idx_presence_r6',
       'idx_presence_r7',
+      'idx_pulse_sells_ts',
       'idx_pulse_trades_token',
+      'idx_sells_ts',
       'idx_trades_token',
       'idx_trades_wallet',
     ]);

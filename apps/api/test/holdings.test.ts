@@ -53,6 +53,17 @@ async function buyers(left: (number | null)[], mint = JUP) {
     const wallet = await seedUser(db, { seenAt: T - 60, cell: HOME });
     await seedBuy(db, wallet, mint, T - HOUR, 100);
     if (amount !== null) has.set(wallet, { [mint]: String(amount) });
+    // What is gone was sold.
+    const sold = 100 - (amount ?? 0);
+    if (sold > 0) {
+      await db.query('INSERT INTO sells (tx_hash, wallet, token_mint, volume_usd, amount, block_ts) VALUES ($1, $2, $3, 10, $4, $5)', [
+        `sale-${wallet}`,
+        wallet,
+        mint,
+        sold,
+        T - 60,
+      ]);
+    }
     wallets.push(wallet);
   }
   return wallets;
@@ -66,6 +77,13 @@ describe('still holding', () => {
     clock += 61_000;
     expect(await hot()).toEqual({ JUP: [5, 3] });
     expect(await hot('near')).toEqual({ JUP: [5, 3] });
+  });
+
+  it('counts someone who only moved it, for example to stake it', async () => {
+    const wallets = await buyers([100, 100, null, null]);
+    await db.query('DELETE FROM sells WHERE wallet = $1', [wallets[2]]);
+    await job().run();
+    expect(await hot()).toEqual({ JUP: [4, 3] });
   });
 
   it('says "few" instead of a number that points at one or two people', async () => {
@@ -86,6 +104,7 @@ describe('still holding', () => {
   it('compares with everything bought this week', async () => {
     const wallets = await buyers([15, 15, 15, 15]);
     await seedBuy(db, wallets[0]!, JUP, T - 3 * 24 * HOUR, 100);
+    await db.query('UPDATE sells SET amount = 185 WHERE wallet = $1', [wallets[0]]);
     await job().run();
     // 15 of 200 is less than a tenth.
     expect(await hot()).toEqual({ JUP: [4, 3] });

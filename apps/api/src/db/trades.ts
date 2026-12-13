@@ -1,4 +1,5 @@
-import type { BuyEvent, NetBuy, Tier } from '@thermal/shared';
+import type { BuyEvent, NetBuy, NetSell, Tier } from '@thermal/shared';
+import { storeSells } from './sells.js';
 import type { Db } from './types.js';
 
 export interface IngestUser {
@@ -51,6 +52,7 @@ export interface IngestResult {
   /** Every transaction that was read, including those without a buy. */
   txHashes: readonly string[];
   buys: readonly NetBuy[];
+  sells: readonly NetSell[];
   cursor: number;
   /** An explorer with real trading history becomes "wallet". Other tiers are never changed. */
   upgrade: boolean;
@@ -89,6 +91,7 @@ export async function saveIngest(db: Db, wallet: string, r: IngestResult): Promi
         [wallet, JSON.stringify(rows)],
       );
     }
+    await storeSells(tx, 'sells', wallet, r);
     await tx.query(
       `UPDATE users SET
          trade_cursor = GREATEST(COALESCE(trade_cursor, 0), $2),

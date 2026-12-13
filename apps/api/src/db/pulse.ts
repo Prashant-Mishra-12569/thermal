@@ -1,4 +1,5 @@
-import type { BuyEvent, NetBuy } from '@thermal/shared';
+import type { BuyEvent, NetBuy, NetSell } from '@thermal/shared';
+import { storeSells } from './sells.js';
 import type { Db } from './types.js';
 
 /**
@@ -6,7 +7,7 @@ import type { Db } from './types.js';
  * Their addresses stay in these tables. Never return or log them, not even shortened.
  */
 
-export type Budget = 'sample' | 'read' | 'holding';
+export type Budget = 'sample' | 'read' | 'holding' | 'coins' | 'ask';
 
 export interface BudgetLimits {
   /** Most credits that can be saved up. Also the starting amount. */
@@ -74,10 +75,12 @@ export async function keepNew(db: Db, candidates: readonly Candidate[]): Promise
 export interface PulseRead {
   txHashes: readonly string[];
   buys: readonly NetBuy[];
+  sells: readonly NetSell[];
   cursor: number;
 }
 
 async function store(tx: Db, wallet: string, r: PulseRead): Promise<void> {
+  await storeSells(tx, 'pulse_sells', wallet, r);
   // Transactions read again are replaced: the first time, only part of a swap may have been listed.
   if (r.txHashes.length) {
     await tx.query(

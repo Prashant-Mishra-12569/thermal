@@ -10,6 +10,7 @@ import { ApiError, codeForStatus, errorBody } from './lib/errors.js';
 import { consoleLogger, errorFields, type Logger } from './lib/logger.js';
 import { readAccess } from './lib/read.js';
 import { authRoutes, type AuthDeps } from './routes/auth.js';
+import { crowdRoutes } from './routes/crowd.js';
 import { heatRoutes } from './routes/heat.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
@@ -17,8 +18,10 @@ import { presenceRoutes } from './routes/presence.js';
 import { roomRoutes } from './routes/rooms.js';
 import { swapRoutes } from './routes/swap.js';
 import { tokenRoutes } from './routes/token.js';
+import { createAsk } from './services/ask.js';
 import type { ChainService } from './services/chain.js';
 import type { CoinGeckoService } from './services/coingecko.js';
+import { createCoins } from './services/coins.js';
 import { createHeat } from './services/heat.js';
 import type { JupiterService } from './services/jupiter.js';
 import type { MarketService } from './services/market.js';
@@ -40,6 +43,8 @@ export interface AppDeps extends Partial<AuthDeps> {
     /** How long POST /v1/swap/execute waits before it answers "unknown". */
     answerWithinMs?: number;
   };
+  /** For the few pages outside CoinGecko that a question can lead to. */
+  fetch?: typeof fetch;
   /** Runs after a stored check-in and after joining a room, in the background. */
   onCheckIn?: (wallet: string) => Promise<void> | void;
   /** Runs after a successful buy, in the background. */
@@ -66,7 +71,8 @@ export function createApp(deps: AppDeps = {}): Hono {
 
   // Our website shows live numbers. Public reads only, and without credentials.
   const site = `https://${deps.appDomain ?? DEFAULT_APP_DOMAIN}`;
-  for (const path of ['/v1/heat', '/v1/trending', '/v1/token/*']) app.use(path, cors({ origin: site, allowMethods: ['GET'] }));
+  for (const path of ['/v1/heat', '/v1/trending', '/v1/token/*', '/v1/crowd']) app.use(path, cors({ origin: site, allowMethods: ['GET'] }));
+  app.use('/v1/ask', cors({ origin: site, allowMethods: ['POST'], allowHeaders: ['content-type'] }));
 
   app.use('*', secureHeaders({ crossOriginResourcePolicy: false }));
 
@@ -97,6 +103,12 @@ export function createApp(deps: AppDeps = {}): Hono {
       const read = readAccess(jwtSecret, now);
       const heat = createHeat({ db, market, now });
       app.route('/v1', heatRoutes({ heat, market, rooms, read }));
+      // Both need more of CoinGecko than wallet trades.
+      if (trade) {
+        const ask = createAsk({ db, coingecko: trade.coingecko, market, heat, logger: log, now, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+        const coins = createCoins({ db, coingecko: trade.coingecko, market, heat, now });
+        app.route('/v1', crowdRoutes({ ask, coins, heat, read, jwtSecret, now }));
+      }
       if (trade) app.route('/v1', tokenRoutes({ tokens: createTokens({ ...trade, market, heat, now }), read }));
     }
     if (trade) {
@@ -113,7 +125,7 @@ export function createApp(deps: AppDeps = {}): Hono {
   const ready = db && coingecko && solana && jwtSecret;
   if (!ready) for (const path of ['/v1/auth/*', '/v1/me', '/v1/presence', '/v1/rooms', '/v1/rooms/*']) app.all(path, unavailable);
   if (!ready || !deps.market) for (const path of ['/v1/heat', '/v1/heat/top', '/v1/trending']) app.all(path, unavailable);
-  if (!ready || !deps.market || !deps.trade) app.all('/v1/token/:mint', unavailable);
+  if (!ready || !deps.market || !deps.trade) for (const path of ['/v1/token/:mint', '/v1/ask', '/v1/crowd', '/v1/me/coins']) app.all(path, unavailable);
   if (!ready || !deps.trade) for (const path of ['/v1/wallet/balances', '/v1/swap/*']) app.all(path, unavailable);
 
   app.notFound((c) => c.json(errorBody('NOT_FOUND', 'Route not found'), 404));

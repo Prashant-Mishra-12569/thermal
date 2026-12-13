@@ -1,4 +1,4 @@
-import { netBuys, type NetBuy, type WalletTrade } from '@thermal/shared';
+import { netFlows, type NetBuy, type NetSell, type WalletTrade } from '@thermal/shared';
 import type { CoinGeckoService } from './coingecko.js';
 
 /** CoinGecko's maximum. A call costs 1 credit whatever its size. */
@@ -33,6 +33,8 @@ export interface TradeRead {
   txHashes: string[];
   /** Buys of the last week. */
   buys: NetBuy[];
+  /** Sales of the last week. */
+  sells: NetSell[];
   /** True when there was more. The oldest trades are missing then. */
   cut: boolean;
   rows: number;
@@ -61,10 +63,13 @@ export async function readTrades(
   // Newest first, so a cut loses the oldest trades. The last transaction may be incomplete: leave it out.
   const lastTx = read.at(-1)?.tx_hash;
   const trades = cut ? read.filter((t) => t.tx_hash !== lastTx) : read;
+  const { buys, sells } = netFlows(trades);
+  const recent = (t: { blockTs: number }) => t.blockTs > to - READ_BACK;
   return {
     trades,
     txHashes: [...new Set(trades.flatMap((t) => t.tx_hash ?? []))],
-    buys: netBuys(trades).filter((b) => b.blockTs > to - READ_BACK),
+    buys: buys.filter(recent),
+    sells: sells.filter(recent),
     cut,
     rows: read.length,
     pages,

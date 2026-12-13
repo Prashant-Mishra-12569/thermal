@@ -3,6 +3,12 @@ import type { Db } from './types.js';
 
 /** Below this share of what was bought, the wallet has let go of it. The rest is often dust. */
 const KEEPS = 0.1;
+/** Gone from the wallet, but sold less than this share: it was moved, for example to stake it. */
+const SOLD = 0.5;
+
+const ALL_SELLS = `
+  SELECT wallet, token_mint, amount FROM sells WHERE block_ts > $1
+  UNION ALL SELECT wallet, token_mint, amount FROM pulse_sells WHERE block_ts > $1`;
 
 /** Every buy of the last week, by people on Thermal and by the sample. $1 is the time a week ago. */
 const ALL_BUYS = `
@@ -65,10 +71,13 @@ export type Holders = ReadonlyMap<string, ReadonlyMap<string, boolean>>;
 /** Holds wallet ids: never put it in a response. */
 export async function loadHolders(db: Db, since: number, checkedSince: number): Promise<Holders> {
   const rows = await db.query<{ wallet: string; token_mint: string; holds: boolean }>(
-    `SELECT b.wallet, b.token_mint, h.amount > ${KEEPS} * sum(b.amount) AS holds
+    `WITH sold AS (SELECT wallet, token_mint, sum(amount) AS amount FROM (${ALL_SELLS}) s GROUP BY wallet, token_mint)
+     SELECT b.wallet, b.token_mint,
+       h.amount > ${KEEPS} * sum(b.amount) OR COALESCE(s.amount, 0) < ${SOLD} * sum(b.amount) AS holds
      FROM (${ALL_BUYS}) b JOIN holdings h ON h.wallet = b.wallet AND h.token_mint = b.token_mint
+     LEFT JOIN sold s ON s.wallet = b.wallet AND s.token_mint = b.token_mint
      WHERE h.checked_at > $2 AND h.amount IS NOT NULL
-     GROUP BY b.wallet, b.token_mint, h.amount
+     GROUP BY b.wallet, b.token_mint, h.amount, s.amount
      HAVING bool_and(b.amount > 0)`,
     [since, checkedSince],
   );
@@ -78,4 +87,23 @@ export async function loadHolders(db: Db, since: number, checkedSince: number): 
     holders.set(mint, list.set(wallet, holds));
   }
   return holders;
+}
+
+/** What each wallet paid for a token this week, and how much it got. Holds wallet ids: never put it in a response. */
+export type Paid = ReadonlyMap<string, ReadonlyMap<string, { usd: number; amount: number }>>;
+
+export async function loadPaid(db: Db, since: number): Promise<Paid> {
+  const rows = await db.query<{ wallet: string; token_mint: string; usd: number; amount: number }>(
+    `SELECT wallet, token_mint, sum(volume_usd) AS usd, sum(amount) AS amount FROM (
+       SELECT wallet, token_mint, volume_usd, amount, block_ts FROM trades
+       UNION ALL SELECT wallet, token_mint, volume_usd, amount, block_ts FROM pulse_trades) t
+     WHERE block_ts > $1 AND amount > 0 AND volume_usd > 0 GROUP BY wallet, token_mint`,
+    [since],
+  );
+  const paid = new Map<string, Map<string, { usd: number; amount: number }>>();
+  for (const { wallet, token_mint: mint, usd, amount } of rows) {
+    const list = paid.get(mint) ?? new Map<string, { usd: number; amount: number }>();
+    paid.set(mint, list.set(wallet, { usd: Number(usd), amount: Number(amount) }));
+  }
+  return paid;
 }

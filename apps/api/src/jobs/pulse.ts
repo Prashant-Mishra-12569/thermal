@@ -51,7 +51,7 @@ const MAX_EMPTY_PICKS = 3;
  * CoinGecko credits. With 150 wallets read every 2 hours, reading takes 1,800 a day. Finding a wallet takes
  * about 7, so the first fill takes about 1,100 and replacements up to 200 a day. Together about 60,000 a month.
  */
-const BUDGETS: Record<Exclude<Budget, 'holding'>, BudgetLimits> = {
+const BUDGETS: Record<'read' | 'sample', BudgetLimits> = {
   read: { max: SAMPLE_SIZE * 2, perDay: (SAMPLE_SIZE * 24 * 60 * MINUTE) / READ_EVERY },
   sample: { max: SAMPLE_SIZE * 10, perDay: 200 },
 };
