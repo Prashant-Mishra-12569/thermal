@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { migrate } from '../src/db/migrate.js';
 import type { Db } from '../src/db/types.js';
 import { signSession } from '../src/lib/session.js';
+import { createCoins } from '../src/services/coins.js';
 import { createMarket } from '../src/services/market.js';
 import { fakeCoinGecko } from './helpers/coingecko.js';
 import { captureLogger } from './helpers/log.js';
@@ -250,14 +251,21 @@ describe('GET /v1/me/coins', () => {
     return { wallet, get: () => call('GET', '/v1/me/coins', undefined, auth) };
   };
 
-  it('lists own coins with what they cost and what the crowd does', async () => {
+  it('lists own coins, SOL and dollars too, with what they cost and what the crowd does', async () => {
+    cg.tokens.set(USDC, { name: 'USD Coin', symbol: 'USDC', image: 'https://img.test/u.png', price: '1', change: '0' });
+    cg.tokens.set(WSOL_MINT, { name: 'Wrapped SOL', symbol: 'WSOL', image: 'https://img.test/s.png', price: '58', change: '1' });
     await times(4, () => owner(JUP, { sold: 100 }));
+    await times(4, () => owner(USDC, { sold: 100 }));
     const { get } = await setup([[BONK, 10, 5], [JUP, 50, 100], [USDC, 500, 500], [FAKE, 3, 0.3], [WSOL_MINT, 1, 58]], [[JUP, '1.25'], [BONK, '0']]);
     const { body, headers } = await get();
     expect(body.coins.map((c: any) => [c.symbol, c.valueUsd, c.paid, c.crowd?.soldToday ?? null])).toEqual([
+      ['USDC', 500, null, null],
       ['JUP', 100, 1.25, 4],
+      ['SOL', 58, null, null],
       ['Bonk', 5, null, null],
     ]);
+    // Paying money tells nothing about the crowd.
+    expect(body.coins[0].crowd).toBeNull();
     expect(headers.get('cache-control')).toBe('no-store');
   });
 
@@ -270,6 +278,71 @@ describe('GET /v1/me/coins', () => {
     expect(cg.calls.filter((u) => u.pathname.endsWith('/balances'))).toHaveLength(calls);
     expect(await db.query('SELECT 1 FROM holdings WHERE wallet = $1', [wallet])).toEqual([]);
     expect(log.text()).not.toContain(wallet);
+  });
+
+  it('shows a coin bought for $1 that arrived a few cents under', async () => {
+    const { get } = await setup([[JUP, 0.48, 0.96], [BONK, 1, 0.5]]);
+    expect((await get()).body.coins.map((c: any) => c.mint)).toEqual([JUP]);
+  });
+
+  it('asks again soon when there was nothing to show', async () => {
+    const { get } = await setup([]);
+    expect((await get()).body.coins).toEqual([]);
+    cg.state.routes.set('/balances', { data: { attributes: { balances: [{ address: JUP, balance: '1', value_usd: '2' }] } } });
+    clock += 10_000;
+    expect((await get()).body.coins).toEqual([]);
+    clock += 25_000;
+    expect((await get()).body.coins.map((c: any) => c.mint)).toEqual([JUP]);
+  });
+
+  it('reads the coins afresh after a buy, and keeps asking for a while', async () => {
+    const wallet = await seedUser(db, { seenAt: T() });
+    const balances = (list: [string, number][]) =>
+      cg.state.routes.set('/balances', { data: { attributes: { balances: list.map(([address, v]) => ({ address, balance: '1', value_usd: String(v) })) } } });
+    const coins = createCoins({ db, coingecko: cg.service, market: createMarket({ coingecko: cg.service, now: () => clock }), heat: { crowd: async () => null }, now: () => clock });
+    const listed = async () => (await coins.list(wallet)).map((c) => c.mint);
+    balances([[JUP, 5]]);
+    expect(await listed()).toEqual([JUP]);
+    balances([[JUP, 5], [BONK, 2]]);
+    clock += 60_000;
+    expect(await listed()).toEqual([JUP]);
+    coins.bought(wallet);
+    expect(await listed()).toEqual([JUP, BONK]);
+    // CoinGecko can be a moment behind after a buy, so it is asked again soon.
+    balances([[JUP, 5], [BONK, 3]]);
+    clock += 35_000;
+    expect((await coins.list(wallet)).map((c) => c.valueUsd)).toEqual([5, 3]);
+    // Later, the usual five minutes.
+    clock += 20 * 60_000;
+    await coins.list(wallet);
+    balances([[JUP, 9]]);
+    clock += 60_000;
+    expect(await listed()).toEqual([JUP, BONK]);
+  });
+
+  it('counts SOL once, wrapped or not, and reads it from Solana when CoinGecko leaves it out', async () => {
+    cg.tokens.set(WSOL_MINT, { name: 'Wrapped SOL', symbol: 'WSOL', image: 'https://img.test/s.png', price: '50', change: '1' });
+    const wallet = await seedUser(db, { seenAt: T() });
+    const balances = (list: [string, number][]) =>
+      cg.state.routes.set('/balances', { data: { attributes: { balances: list.map(([address, v]) => ({ address, balance: '1', value_usd: String(v) })) } } });
+    let lamports: bigint | null = 41_000_000n;
+    const chain = { getBalances: async () => ({ sol: lamports, usdc: null, skr: null }) };
+    const coins = createCoins({ db, coingecko: cg.service, market: createMarket({ coingecko: cg.service, now: () => clock }), heat: { crowd: async () => null }, chain, now: () => clock });
+    const rows = async () => (await coins.list(wallet)).map((c) => [c.symbol, c.mint, Math.round(c.valueUsd * 100) / 100]);
+    balances([['11111111111111111111111111111111', 2], [WSOL_MINT, 1.5], [JUP, 3]]);
+    expect(await rows()).toEqual([['SOL', WSOL_MINT, 3.5], ['JUP', JUP, 3]]);
+    // CoinGecko without SOL: Solana says 0.041 SOL, at $50.
+    balances([[JUP, 3]]);
+    clock += 6 * 60_000;
+    expect(await rows()).toEqual([['JUP', JUP, 3], ['SOL', WSOL_MINT, 2.05]]);
+    // Dust and an unreadable balance leave SOL out, and nothing breaks.
+    lamports = 1_000_000n;
+    clock += 6 * 60_000;
+    expect(await rows()).toEqual([['JUP', JUP, 3]]);
+    balances([]);
+    lamports = null;
+    clock += 6 * 60_000;
+    expect(await rows()).toEqual([]);
   });
 
   it('is only for the person themselves, and says so when CoinGecko fails', async () => {

@@ -130,7 +130,7 @@ afterEach(async () => {
 })
 
 describe('buying', () => {
-  it('shows the quote, buys exactly that order, and refreshes the map and balances', async () => {
+  it('shows the quote, buys exactly that order, and refreshes the map, balances and my coins', async () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const { screen, hold } = await open()
     expect(screen.getByText(`≈ ${count}.5 JTO`)).toBeTruthy()
@@ -142,7 +142,7 @@ describe('buying', () => {
     expect(fake.execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ requestId: `r-${count}` }))
     expect(screen.getByText('Done. You received 1,234.56 JTO.')).toBeTruthy()
     expect(screen.getByRole('button', { name: copy.buy.solscan })).toBeTruthy()
-    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey?.[0])).toEqual(['heat', 'balances', 'token'])
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey?.[0])).toEqual(['heat', 'balances', 'coins', 'token'])
     await fireEvent.press(screen.getByRole('button', { name: copy.token.backToMap }))
     expect(nav.router.dismissTo).toHaveBeenCalledWith('/map')
   })

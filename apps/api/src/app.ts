@@ -21,7 +21,7 @@ import { tokenRoutes } from './routes/token.js';
 import { createAsk } from './services/ask.js';
 import type { ChainService } from './services/chain.js';
 import type { CoinGeckoService } from './services/coingecko.js';
-import { createCoins } from './services/coins.js';
+import { createCoins, type CoinsService } from './services/coins.js';
 import { createHeat } from './services/heat.js';
 import type { JupiterService } from './services/jupiter.js';
 import type { MarketService } from './services/market.js';
@@ -99,7 +99,13 @@ export function createApp(deps: AppDeps = {}): Hono {
     const rooms = createRooms({ db, appDomain, now, onJoin: onCheckIn });
     app.route('/v1', roomRoutes({ rooms, jwtSecret, now }));
     app.route('/v1', meRoutes({ db, rooms, jwtSecret, now }));
-    const { market, trade, onBuy } = deps;
+    const { market, trade } = deps;
+    let coins: CoinsService | null = null;
+    // A buy changes what the wallet owns, so My coins reads it afresh.
+    const onBuy = (wallet: string) => {
+      coins?.bought(wallet);
+      return deps.onBuy?.(wallet);
+    };
     if (market) {
       const read = readAccess(jwtSecret, now);
       const heat = createHeat({ db, market, now });
@@ -107,7 +113,7 @@ export function createApp(deps: AppDeps = {}): Hono {
       // Both need more of CoinGecko than wallet trades.
       if (trade) {
         const ask = createAsk({ db, coingecko: trade.coingecko, market, heat, logger: log, now, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
-        const coins = createCoins({ db, coingecko: trade.coingecko, market, heat, now });
+        coins = createCoins({ db, coingecko: trade.coingecko, market, heat, chain: trade.chain, now });
         app.route('/v1', crowdRoutes({ ask, coins, heat, read, jwtSecret, now }));
       }
       if (trade) app.route('/v1', tokenRoutes({ tokens: createTokens({ ...trade, market, heat, now }), read }));

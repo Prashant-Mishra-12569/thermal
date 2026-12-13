@@ -110,7 +110,7 @@ function Buy({ mint }: { mint: string }) {
     const { Success, Error, Warning } = Haptics.NotificationFeedbackType
     const feel = { success: Success, failed: Error, unknown: Warning }[outcome.status]
     Haptics.notificationAsync(feel).catch(() => undefined)
-    for (const queryKey of [['heat'], ['balances'], ['token', mint]]) void queryClient.invalidateQueries({ queryKey })
+    for (const queryKey of [['heat'], ['balances'], ['coins'], ['token', mint]]) void queryClient.invalidateQueries({ queryKey })
   }
 
   function change(action: () => void) {
