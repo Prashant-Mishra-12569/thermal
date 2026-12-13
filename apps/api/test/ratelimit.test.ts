@@ -76,11 +76,24 @@ describe('rateLimit middleware', () => {
     expect((await app.request('/limited', h)).status).toBe(200);
   });
 
-  it('clientIp reads the first X-Forwarded-For entry', async () => {
+  describe('clientIp', () => {
     const app = new Hono();
     app.get('/ip', (c) => c.text(clientIp(c)));
-    const res = await app.request('/ip', { headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' } });
-    expect(await res.text()).toBe('203.0.113.7');
-    expect(await (await app.request('/ip')).text()).toBe('unknown');
+    const ip = async (headers: Record<string, string>, remoteAddress?: string) =>
+      (await app.request('/ip', { headers }, remoteAddress ? { incoming: { socket: { remoteAddress } } } : {})).text();
+
+    it('never believes what the sender typed', async () => {
+      expect(await ip({ 'x-forwarded-for': '1.1.1.1' }, '10.0.0.9')).toBe('10.0.0.9');
+      expect(await ip({ 'x-forwarded-for': '1.1.1.1', 'x-real-ip': '203.0.113.7' }, '10.0.0.9')).toBe('203.0.113.7');
+      expect(await ip({ 'x-forwarded-for': '1.1.1.1' })).toBe('unknown');
+    });
+
+    it('counts a whole IPv6 network as one', async () => {
+      const a = await ip({ 'x-real-ip': '2001:db8:1:2:aaaa::1' });
+      expect(a).toBe('2001:db8:1:2::/64');
+      expect(await ip({ 'x-real-ip': '2001:0DB8:0001:0002:bbbb:cccc:dddd:eeee' })).toBe(a);
+      expect(await ip({ 'x-real-ip': '2001:db8::1' })).toBe('2001:db8:0:0::/64');
+      expect(await ip({ 'x-real-ip': '::ffff:10.0.0.1' })).toBe('::ffff:10.0.0.1');
+    });
   });
 });

@@ -5,7 +5,7 @@ import { isInsideDisk, nestedBlocks, toBlocks } from '../src/lib/blocks.js';
 import { buildView, select, summarise, type CellResolution, type HeatScope } from '../src/services/heat.js';
 
 const HOME = latLngToCell(19.07, 72.87, 7);
-const at = (cell: string | null, ...wallets: string[]) => wallets.map((wallet) => ({ wallet, cell }));
+const at = (cell: string | null, ...wallets: string[]) => wallets.map((wallet) => ({ wallet, cell, trust: 1 }));
 const shape = (people: Parameters<typeof toBlocks>[0]) =>
   toBlocks(people).map((b) => [b.cell, [...b.wallets].sort().join('')]);
 
@@ -14,6 +14,20 @@ const inParent = gridDisk(HOME, 2).filter((c) => cellToParent(c, 6) === parent &
 const outside = gridDisk(HOME, 2).filter((c) => cellToParent(c, 6) !== parent);
 
 describe('toBlocks', () => {
+  it('needs more than three wallets that are cheap to make', () => {
+    const cheap = (...wallets: string[]) => at(HOME, ...wallets).map((p) => ({ ...p, trust: 0.5 }));
+    expect(shape(cheap('a', 'b', 'c'))).toEqual([]);
+    expect(shape(cheap('a', 'b', 'c', 'd'))).toEqual([[HOME, 'abcd']]);
+    // One Seeker owner, or a thousand wallets without any history.
+    expect(shape([...cheap('a', 'b'), ...at(HOME, 'c')])).toEqual([[HOME, 'abc']]);
+    expect(shape(Array.from({ length: 1000 }, (_, i) => ({ wallet: `w${i}`, cell: HOME, trust: 0 })))).toEqual([]);
+  });
+
+  it('lets them count in a larger cell, where there are more people', () => {
+    const cheap = at(HOME, 'a', 'b', 'c').map((p) => ({ ...p, trust: 0.5 }));
+    expect(shape([...cheap, ...at(inParent[0]!, 'd')])).toEqual([[parent, 'abcd']]);
+  });
+
   it('makes a block of 3, not of 2', () => {
     expect(shape(at(HOME, 'a', 'b', 'c'))).toEqual([[HOME, 'abc']]);
     expect(shape(at(HOME, 'a', 'b'))).toEqual([]);

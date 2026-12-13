@@ -76,11 +76,24 @@ export interface RateLimitOptions {
   now?: () => number;
 }
 
-/** Best-effort client IP. Railway's proxy sets X-Forwarded-For; first entry is the client. */
+/**
+ * The address the request really came from. Anyone can send an X-Forwarded-For header, and its first entry is
+ * whatever the sender typed, so it is never used. Our host puts the real address in X-Real-IP and overwrites what
+ * a client sent there. Without a proxy in front, the connection itself knows.
+ */
 export function clientIp(c: Context): string {
-  const xff = c.req.header('x-forwarded-for');
-  const first = xff?.split(',')[0]?.trim();
-  return first || c.req.header('x-real-ip') || 'unknown';
+  const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
+  return network(c.req.header('x-real-ip')?.trim() || incoming?.socket?.remoteAddress || 'unknown');
+}
+
+/** One home or phone gets a whole IPv6 network, so its first four groups count as one address. */
+function network(ip: string): string {
+  if (!ip.includes(':') || ip.startsWith('::ffff:')) return ip;
+  const [head = '', tail = ''] = ip.toLowerCase().split('::');
+  const left = head.split(':').filter(Boolean);
+  const right = tail.split(':').filter(Boolean);
+  const groups = [...left, ...Array.from({ length: Math.max(0, 8 - left.length - right.length) }, () => '0'), ...right];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 export function rateLimit(options: RateLimitOptions): MiddlewareHandler {

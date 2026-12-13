@@ -10,6 +10,12 @@ export const MIN_QUALIFYING_USD = 5;
 /** A cell or token is shown only with at least this many distinct wallets. */
 export const K_ANON = 3;
 
+/**
+ * And only when those people together are this hard to fake. A Seeker owner counts 1, because every Genesis Token
+ * costs a phone. Other wallets count a half, so three cheap ones are not enough to light up a place or a token.
+ */
+export const MIN_TRUST = 2;
+
 export class BuyLimitError extends Error {
   readonly code: 'invalid_amount' | 'over_cap';
 

@@ -391,7 +391,7 @@ describe('GET /v1/token/:mint', () => {
   });
 
   it('shares the read limit with the heat routes', async () => {
-    const ip = { 'x-forwarded-for': '1.2.3.4' };
+    const ip = { 'x-real-ip': '1.2.3.4' };
     for (let i = 0; i < 30; i++) {
       expect((await get('', BONK, ip)).status).toBe(200);
       expect((await app.request('/v1/heat?scope=all', { headers: ip })).status).toBe(200);

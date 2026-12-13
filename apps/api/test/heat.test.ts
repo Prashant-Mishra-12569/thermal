@@ -221,6 +221,16 @@ describe('GET /v1/heat', () => {
     expect(await mints('7d')).toEqual([BONK, JUP, RAY].sort());
   });
 
+  it('three cheap wallets cannot fake a glow or a hot token', async () => {
+    const wallets = await people(3, HOME, [BONK], { tier: 'wallet' });
+    expect((await near()).body).toMatchObject({ cells: [], hot: [] });
+    later();
+    await db.query(`UPDATE users SET tier = 'seeker' WHERE wallet = $1`, [wallets[0]]);
+    const { body } = await near();
+    expect(body.cells).toHaveLength(1);
+    expect(body.hot[0]).toMatchObject({ mint: BONK, buyers: 3 });
+  });
+
   it('gives a trend only with at least 6 buyers', async () => {
     await people(5, HOME, [BONK]);
     expect((await near()).body.hot[0]).toMatchObject({ buyers: 5, trend: null });
@@ -302,7 +312,7 @@ describe('GET /v1/heat', () => {
       for (let i = 0; i < n; i++) last = (await get('/v1/heat?scope=all', headers)).status;
       return last;
     };
-    const ip = { 'x-forwarded-for': '1.2.3.4' };
+    const ip = { 'x-real-ip': '1.2.3.4' };
     expect(await hit(60, ip)).toBe(200);
     expect(await hit(1, ip)).toBe(429);
     const token = await signSession(SECRET, createWallet().address, 'seeker', Math.floor(Date.now() / 1000));

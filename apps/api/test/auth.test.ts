@@ -75,9 +75,12 @@ function signed(wallet: TestWallet, input: SiwsInput, shown: Partial<SiwsInput> 
   };
 }
 
-const trade = (txHash: string, isAnomalous = false): WalletTrade => ({
+/** 'a' is the oldest, and each next letter is four days later. */
+const dayOf = (txHash: string) => new Date(Date.parse('2026-11-30T04:43:15Z') + (txHash.charCodeAt(0) - 97) * 4 * 86_400_000).toISOString();
+
+const trade = (txHash: string, isAnomalous = false, at = dayOf(txHash), usd = '25'): WalletTrade => ({
   kind: 'buy',
-  block_timestamp: '2026-12-12T04:43:15Z',
+  block_timestamp: at,
   tx_hash: txHash,
   pool_address: 'p',
   from_token_address: 'a',
@@ -85,7 +88,7 @@ const trade = (txHash: string, isAnomalous = false): WalletTrade => ({
   from_token_amount: '1',
   to_token_amount: '1',
   price_to_in_usd: '1',
-  volume_in_usd: '1',
+  volume_in_usd: usd,
   is_anomalous: isAnomalous,
 });
 
@@ -390,6 +393,8 @@ describe('POST /v1/auth/verify: tier', () => {
     ['3 rows sharing one tx hash', ['a', 'a', 'a'].map((t) => trade(t)), 'explorer'],
     ['2 distinct transactions over 4 rows', ['a', 'a', 'b', 'b'].map((t) => trade(t)), 'explorer'],
     ['2 good and 2 anomalous', [trade('a'), trade('b'), trade('c', true), trade('d', true)], 'explorer'],
+    ['many trades in one afternoon', ['a', 'b', 'c', 'd', 'e'].map((t, i) => trade(t, false, `2026-12-12T1${i}:00:00Z`)), 'explorer'],
+    ['trades of a few cents', ['a', 'b', 'c'].map((t) => trade(t, false, dayOf(t), '0.20')), 'explorer'],
   ])('%s', async (_name, rows, tier) => {
     trades.mockResolvedValue(rows);
     expect((await makeApp().signIn(createWallet())).body.tier).toBe(tier);
@@ -416,14 +421,14 @@ describe('POST /v1/auth/verify: tier', () => {
         const data = rows.map((tx_hash) => ({
           attributes: {
             kind: 'sell',
-            block_timestamp: '2026-12-12T04:43:15Z',
+            block_timestamp: dayOf(tx_hash),
             tx_hash,
             pool_address: 'p',
             from_token_address: 'a',
             to_token_address: 'b',
             from_token_amount: '1',
             to_token_amount: '1',
-            volume_in_usd: '1',
+            volume_in_usd: '25',
             is_anomalous: false,
           },
         }));

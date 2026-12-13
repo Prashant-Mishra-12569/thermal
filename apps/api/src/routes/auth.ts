@@ -57,6 +57,8 @@ export function authRoutes(deps: AuthDeps): Hono {
   app.post(
     '/auth/nonce',
     rateLimit({ name: 'nonce', key: clientIp, limit: 10, windowMs: 60_000, now }),
+    // However many addresses someone has: far more than real people need, far less than it takes to fill the table.
+    rateLimit({ name: 'nonce-all', key: () => 'everyone', limit: 600, windowMs: 60_000, now }),
     async (c) => {
       const { address } = await parseBody(c, nonceBody);
       const issuedAt = nowSec();
@@ -67,7 +69,8 @@ export function authRoutes(deps: AuthDeps): Hono {
     },
   );
 
-  app.post('/auth/verify', async (c) => {
+  // Every attempt costs several calls to other services.
+  app.post('/auth/verify', rateLimit({ name: 'verify', key: clientIp, limit: 20, windowMs: 60_000, now }), async (c) => {
     const { input, output } = await parseBody(c, verifyBody);
 
     const issued = await consumeNonce(db, input.nonce, output.account.address, nowSec());

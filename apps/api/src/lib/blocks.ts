@@ -1,10 +1,12 @@
-import { K_ANON } from '@thermal/shared';
+import { K_ANON, MIN_TRUST } from '@thermal/shared';
 import { cellToChildren, cellToParent, getResolution } from 'h3-js';
 
 /** Server side only. `cell` is the finest area this wallet may be shown in; null means "somewhere". */
 export interface Located {
   wallet: string;
   cell: string | null;
+  /** How hard this wallet is to fake: 1 for a Seeker owner, a half for others. */
+  trust: number;
 }
 
 /** At least K_ANON distinct wallets, always counted together. Server side only. */
@@ -15,6 +17,10 @@ export interface Block {
 
 const LEVELS = [7, 6, 5, 4] as const;
 
+/** Enough people to hide in, and not all of them cheap to make up. */
+const isEnough = (wallets: readonly string[], trust: ReadonlyMap<string, number>): boolean =>
+  wallets.length >= K_ANON && wallets.reduce((sum, w) => sum + (trust.get(w) ?? 0), 0) >= MIN_TRUST;
+
 /**
  * Splits wallets into blocks that do not overlap. Each cell with enough wallets is a block; the rest
  * wait for the next larger cell, and are never counted if they stay too few.
@@ -24,6 +30,7 @@ const LEVELS = [7, 6, 5, 4] as const;
 export function toBlocks(people: readonly Located[]): Block[] {
   const blocks: Block[] = [];
   const loose = new Map(people.map((p) => [p.wallet, p.cell]));
+  const trust = new Map(people.map((p) => [p.wallet, p.trust]));
   for (const res of LEVELS) {
     const groups = new Map<string, string[]>();
     for (const [wallet, cell] of loose) {
@@ -34,12 +41,12 @@ export function toBlocks(people: readonly Located[]): Block[] {
       else groups.set(parent, [wallet]);
     }
     for (const [cell, wallets] of groups) {
-      if (wallets.length < K_ANON) continue;
+      if (!isEnough(wallets, trust)) continue;
       blocks.push({ cell, wallets });
       for (const wallet of wallets) loose.delete(wallet);
     }
   }
-  if (loose.size >= K_ANON) blocks.push({ cell: null, wallets: [...loose.keys()] });
+  if (isEnough([...loose.keys()], trust)) blocks.push({ cell: null, wallets: [...loose.keys()] });
   return blocks;
 }
 

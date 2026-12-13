@@ -8,6 +8,7 @@ import {
   kFilterTokens,
   rankTokens,
   rollupCells,
+  tierWeight,
   windowSeconds,
   WSOL_MINT,
   type BuyEvent,
@@ -101,19 +102,22 @@ export interface HeatView {
   holders: Holders;
 }
 
-type CellOf = ReadonlyMap<string, string | null>;
+/** Where a wallet is counted, and how hard it is to fake. */
+type Standing = Omit<Located, 'wallet'>;
+type Standings = ReadonlyMap<string, Standing>;
+const STRANGER: Standing = { cell: null, trust: 0 };
 
-function splitByWindow(buys: readonly BuyEvent[], cellOf: CellOf, asOf: number): ByWindow {
+function splitByWindow(buys: readonly BuyEvent[], standings: Standings, asOf: number): ByWindow {
   const populations = WINDOWS.map((window): Located[] => {
     const wallets = new Set(buys.filter((b) => isInWindow(b.ts, window, asOf)).map((b) => b.wallet));
-    return [...wallets].map((wallet) => ({ wallet, cell: cellOf.get(wallet) ?? null }));
+    return [...wallets].map((wallet) => ({ wallet, ...(standings.get(wallet) ?? STRANGER) }));
   });
   const [hour, day, week] = nestedBlocks(populations);
   return { '1h': hour ?? [], '24h': day ?? [], '7d': week ?? [] };
 }
 
 /** Buyers per token, only for tokens with at least K_ANON buyers. */
-function splitByToken(buys: readonly BuyEvent[], cellOf: CellOf, asOf: number): Map<string, ByWindow> {
+function splitByToken(buys: readonly BuyEvent[], standings: Standings, asOf: number): Map<string, ByWindow> {
   const byMint = new Map<string, BuyEvent[]>();
   for (const buy of buys) {
     const list = byMint.get(buy.mint);
@@ -122,7 +126,7 @@ function splitByToken(buys: readonly BuyEvent[], cellOf: CellOf, asOf: number): 
   }
   const tokens = new Map<string, ByWindow>();
   for (const [mint, list] of byMint) {
-    if (new Set(list.map((b) => b.wallet)).size >= K_ANON) tokens.set(mint, splitByWindow(list, cellOf, asOf));
+    if (new Set(list.map((b) => b.wallet)).size >= K_ANON) tokens.set(mint, splitByWindow(list, standings, asOf));
   }
   return tokens;
 }
@@ -133,9 +137,12 @@ export function buildView(
   asOf: number,
   holders: Holders = new Map(),
 ): HeatView {
-  const people = toBlocks(present);
+  const trustOf = new Map(present.map((p) => [p.wallet, tierWeight(p.tier)]));
+  const people = toBlocks(present.map(({ wallet, cell }) => ({ wallet, cell, trust: trustOf.get(wallet) ?? 0 })));
   // Buyers are grouped by the block they are counted in, so no area ever shows more buyers than people.
-  const blockOf = new Map(people.flatMap((b) => b.wallets.map((w) => [w, b.cell] as const)));
+  const blockOf = new Map(
+    people.flatMap((b) => b.wallets.map((w) => [w, { cell: b.cell, trust: trustOf.get(w) ?? 0 }] as const)),
+  );
   const buys = allBuys.filter((b) => blockOf.has(b.wallet));
   return {
     asOf,
@@ -239,7 +246,8 @@ function rankPlaceless(
   asOf: number,
 ): HotByWindow {
   // The same blocks as on the map, so comparing two windows never points at fewer than three wallets.
-  const tokens = splitByToken(buys, new Map(), asOf);
+  const standings = new Map(wallets.map((w) => [w.wallet, { cell: null, trust: tierWeight(w.tier) }]));
+  const tokens = splitByToken(buys, standings, asOf);
   const rank = (window: HeatWindow) =>
     rankChosen({
       wallets,
