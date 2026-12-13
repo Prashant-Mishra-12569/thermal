@@ -486,7 +486,7 @@ describe('POST /v1/swap/execute', () => {
     expect(await run('failed', notLanded)).toEqual(['failed', 'SWAP_FAILED']);
     expect(await run('success', notLanded)).toEqual(['success', null]);
     expect(await run(new Error('rpc down'), notLanded)).toEqual(['unknown', 'STATUS_UNKNOWN']);
-    expect(landing).toHaveBeenCalledWith(SIGNATURE, 1000n);
+    expect(landing).toHaveBeenCalledWith(SIGNATURE, 'GfVcyD4kkTrj4bKc7WA9sZCin9JDbdT4Zkd3EittNR1W');
     for (const odd of [
       { status: 500, body: { error: 'raw upstream text' } },
       { status: 200, body: 'odd' },
@@ -551,7 +551,7 @@ describe('POST /v1/swap/execute with a copy the wallet changed', () => {
     expect(sends.mock.calls[0]).toEqual([copy, { check: true }]);
     // Sent again while it was not seen yet, without the check.
     expect(sends.mock.calls.slice(1)).toEqual([[copy, { check: false }]]);
-    expect(landing).toHaveBeenCalledWith(id, 1000n);
+    expect(landing).toHaveBeenCalledWith(id, 'GfVcyD4kkTrj4bKc7WA9sZCin9JDbdT4Zkd3EittNR1W');
     expect(jup.executes()).toHaveLength(0);
     expect(onBuy).toHaveBeenCalledExactlyOnceWith(user.address);
     expect(log.text()).toContain('swap wallet copy');
@@ -597,11 +597,11 @@ describe('POST /v1/swap/execute with a copy the wallet changed', () => {
     expect(onBuy).not.toHaveBeenCalled();
   });
 
-  it('watches without an end height when the wallet used a newer blockhash', async () => {
+  it('watches the newer blockhash when the wallet used one', async () => {
     const { requestId, copy, id } = await phantom({ blockhash: '4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn' });
     landing.mockResolvedValue('success');
     expect((await execute(requestId, copy)).body.status).toBe('success');
-    expect(landing).toHaveBeenCalledWith(id, null);
+    expect(landing).toHaveBeenCalledWith(id, '4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn');
   });
 
   it('sends nothing when a step of the buy was changed, dropped or added', async () => {

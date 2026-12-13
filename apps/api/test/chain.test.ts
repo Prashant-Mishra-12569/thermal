@@ -119,19 +119,24 @@ describe('chain service', () => {
     expect(await make().getBalances(wallet)).toEqual({ sol: null, usdc: 5_250_000n, skr: 0n });
   });
 
-  it('calls a transaction expired only when it can no longer land', async () => {
-    const landing = (status: unknown, height: number, last: bigint | null) => {
-      replies.getBlockHeight = () => height;
+  it('calls a transaction expired only when the network says its blockhash can no longer be used', async () => {
+    const asked: any[] = [];
+    const landing = (status: unknown, valid: boolean, blockhash: string | null) => {
+      replies.isBlockhashValid = (params) => (asked.push(params), value(valid));
       replies.getSignatureStatuses = () => value([status]);
-      return make().getLanding(SIGNATURE, last);
+      return make().getLanding(SIGNATURE, blockhash);
     };
+    const BLOCKHASH = 'GfVcyD4kkTrj4bKc7WA9sZCin9JDbdT4Zkd3EittNR1W';
     const status = (confirmationStatus: string, err: unknown = null) => ({ slot: 1, confirmations: 1, err, confirmationStatus });
-    expect(await landing(status('confirmed'), 900, 1000n)).toBe('success');
-    expect(await landing(status('finalized', { InstructionError: [3, { Custom: 6001 }] }), 900, 1000n)).toBe('failed');
-    expect(await landing(status('processed'), 900, 1000n)).toBe('pending');
-    expect(await landing(null, 1000, 1000n)).toBe('pending');
-    expect(await landing(null, 1001, 1000n)).toBe('expired');
-    expect(await landing(null, 99_999, null)).toBe('pending');
+    expect(await landing(status('confirmed'), false, BLOCKHASH)).toBe('success');
+    expect(await landing(status('finalized', { InstructionError: [3, { Custom: 6001 }] }), false, BLOCKHASH)).toBe('failed');
+    expect(await landing(status('processed'), false, BLOCKHASH)).toBe('pending');
+    expect(await landing(null, true, BLOCKHASH)).toBe('pending');
+    expect(await landing(null, false, BLOCKHASH)).toBe('expired');
+    expect(asked.at(-1)).toEqual([BLOCKHASH, { commitment: 'confirmed' }]);
+    asked.length = 0;
+    expect(await landing(null, false, null)).toBe('pending');
+    expect(asked).toHaveLength(0);
   });
 
   it('reads the addresses in lookup tables', async () => {
@@ -232,7 +237,7 @@ describe('chain service', () => {
   it('fails without the key in the error or the log', async () => {
     const results = await Promise.allSettled([make(), createChain({ rpcUrl: undefined, logger: log.logger })].flatMap((chain) => [
       chain.getMint(USDC_MINT),
-      chain.getLanding(SIGNATURE, 1n),
+      chain.getLanding(SIGNATURE, 'GfVcyD4kkTrj4bKc7WA9sZCin9JDbdT4Zkd3EittNR1W'),
     ]));
     for (const result of results) {
       const err = (result as PromiseRejectedResult).reason as Error;

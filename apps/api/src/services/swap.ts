@@ -1,4 +1,5 @@
 import {
+  getCompiledTransactionMessageDecoder,
   address as toAddress,
   getBase58Decoder,
   getBase64EncodedWireTransaction,
@@ -37,7 +38,7 @@ const MAX_ORDERS = 10_000;
 const ANSWER_WITHIN_MS = 30_000;
 /** How often to look on chain, and send again, for a buy that a wallet changed and we sent ourselves. */
 const WATCH_EVERY_MS = 2_000;
-/** About as long as a blockhash stays valid, for a changed buy whose own end height we do not know. */
+/** The longest a changed copy is sent again. The network tells sooner when its blockhash can no longer be used. */
 const WATCH_AT_MOST_MS = 90_000;
 /** Market makers sign after the user, so their orders can only be sent through Jupiter, and wallets may not change them. */
 const EXCLUDED_ROUTERS = ['jupiterz'];
@@ -83,7 +84,8 @@ export interface ExecuteResult {
 interface StoredOrder {
   transaction: Transaction;
   expiresAt: number;
-  lastValidBlockHeight: bigint | null;
+  /** The blockhash of what was sent, to tell when it can no longer land. Null when not known. */
+  blockhash: string | null;
   outDecimals: number;
   /** Set once, right before the order is sent. */
   sent?: { result: Promise<SendResult>; signature: string | null };
@@ -109,7 +111,14 @@ export interface SwapDeps {
 }
 
 const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
-const toHeight = (value: JupiterOrder['lastValidBlockHeight']) => (/^\d+$/.test(String(value)) ? BigInt(value!) : null);
+/** The recent blockhash a transaction depends on. The network is asked about it directly, rather than trusting an end height. */
+const blockhashOf = (tx: Transaction): string | null => {
+  try {
+    return getCompiledTransactionMessageDecoder().decode(tx.messageBytes).lifetimeToken;
+  } catch {
+    return null;
+  }
+};
 const sameBytes = (a: ArrayLike<number> & Iterable<number>, b: ArrayLike<number> & Iterable<number>) =>
   Buffer.from(Uint8Array.from(a)).equals(Uint8Array.from(b));
 
@@ -229,7 +238,7 @@ export function createSwap(deps: SwapDeps): SwapService {
       const stored = {
         transaction,
         expiresAt,
-        lastValidBlockHeight: toHeight(quote.lastValidBlockHeight),
+        blockhash: blockhashOf(transaction),
         outDecimals: mint.decimals,
       };
       orders.set(key, stored, KEEP_MS);
@@ -345,7 +354,7 @@ export function createSwap(deps: SwapDeps): SwapService {
       if (code === -1 || code === -1005 || code === -2003) return answer('failed', problem('ORDER_EXPIRED'));
       return answer('failed', problem(code === -2004 ? 'PRICE_MOVED' : 'NOT_ACCEPTED'));
     }
-    const state = signature ? await chain.getLanding(signature, o.lastValidBlockHeight).catch(() => 'pending') : 'pending';
+    const state = signature ? await chain.getLanding(signature, o.blockhash).catch(() => 'pending') : 'pending';
     if (state === 'success') return bought(null);
     if (state === 'failed') {
       // It landed and a program stopped it. Which one, and why, decides the next fix, so it goes in the log.
@@ -383,8 +392,8 @@ export function createSwap(deps: SwapDeps): SwapService {
       by: 'us' as const,
       wire: getBase64EncodedWireTransaction(signed) as string,
       signature: getBase58Decoder().decode(own),
-      // A new blockhash has its own end height, which we do not know.
-      lastValidBlockHeight: check.sameBlockhash ? o.lastValidBlockHeight : null,
+      // The copy's own blockhash, which a wallet may have replaced with a newer one.
+      blockhash: check.blockhash,
     };
   }
 
@@ -392,14 +401,14 @@ export function createSwap(deps: SwapDeps): SwapService {
    * Sends a changed copy and sends it again every few seconds until it lands or can no longer land. Only the
    * first send is checked by the network, so a buy that would fail is never sent.
    */
-  async function broadcast(wire: string, signature: string, lastValidBlockHeight: bigint | null): Promise<SendResult> {
+  async function broadcast(wire: string, signature: string, blockhash: string): Promise<SendResult> {
     const first = await chain.sendTransaction(wire, { check: true });
     logger[first === 'sent' ? 'info' : 'warn'](`swap copy sent to solana: ${first}`);
     if (first === 'refused') return { kind: 'refused', code: null, signature: null };
     const started = performance.now();
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, watchEveryMs));
-      const state = await chain.getLanding(signature, lastValidBlockHeight).catch(() => 'pending' as const);
+      const state = await chain.getLanding(signature, blockhash).catch(() => 'pending' as const);
       if (state === 'success') return { kind: 'success', signature, outAmount: null };
       // A failed or expired buy is told by outcome, which asks the chain once more.
       if (state !== 'pending' || performance.now() - started > WATCH_AT_MOST_MS) return { kind: 'uncertain', signature };
@@ -424,8 +433,8 @@ export function createSwap(deps: SwapDeps): SwapService {
     if (!o.sent) {
       if (now() / 1000 >= o.expiresAt) throw new ApiError(409, 'ORDER_EXPIRED', 'This quote expired. Nothing was bought. Please get a new one.');
       if (ready.by === 'us') {
-        o.lastValidBlockHeight = ready.lastValidBlockHeight;
-        o.sent = { result: broadcast(ready.wire, ready.signature, ready.lastValidBlockHeight), signature: ready.signature };
+        o.blockhash = ready.blockhash;
+        o.sent = { result: broadcast(ready.wire, ready.signature, ready.blockhash), signature: ready.signature };
       } else {
         o.sent = { result: jupiter.execute({ requestId, signedTransaction: ready.wire }), signature: ready.signature };
       }

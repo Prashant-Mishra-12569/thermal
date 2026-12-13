@@ -8,6 +8,7 @@ import {
   SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
   type AddressesByLookupTableAddress,
   type Base64EncodedWireTransaction,
+  type Blockhash,
   type Signature,
 } from '@solana/kit';
 import { NATIVE_SOL_ADDRESS, SKR_MINT, USDC_MINT, type TokenPowers } from '@thermal/shared';
@@ -55,7 +56,11 @@ export interface ChainService {
   /** Never throws. */
   getBalances(wallet: string): Promise<Balances>;
   /** Reads only. Throws ChainError when the RPC fails. */
-  getLanding(signature: string, lastValidBlockHeight: bigint | null): Promise<LandingState>;
+  /**
+   * With the blockhash the transaction depends on, `expired` is told by the network itself: once that
+   * blockhash is no longer valid, a transaction that has not landed never can. Throws ChainError when the RPC fails.
+   */
+  getLanding(signature: string, blockhash: string | null): Promise<LandingState>;
   /** The addresses in each lookup table. Throws ChainError when the RPC fails. */
   getLookupTables(addresses: readonly string[]): Promise<AddressesByLookupTableAddress>;
   /**
@@ -247,12 +252,16 @@ export function createChain({ rpcUrl, logger, now, timeoutMs = TIMEOUT_MS }: Cha
       return { sol, usdc, skr };
     },
 
-    async getLanding(signature, lastValidBlockHeight) {
-      // Height first: if the transaction is missing after its last valid block, it can never land.
-      const height =
-        lastValidBlockHeight === null
-          ? null
-          : await ask('getBlockHeight', (r, options) => r.getBlockHeight({ commitment: 'finalized' }).send(options));
+    async getLanding(signature, blockhash) {
+      // Blockhash first: if it is no longer valid and the transaction is still missing, it can never land.
+      // 'confirmed' is safe here: a transaction sent with this blockhash passed the same check at the same level.
+      const valid =
+        blockhash === null
+          ? true
+          : await ask('isBlockhashValid', async (r, options) => {
+              const { value } = await r.isBlockhashValid(blockhash as Blockhash, { commitment: 'confirmed' }).send(options);
+              return value;
+            });
       const status = await ask('getSignatureStatuses', async (r, options) => {
         const { value } = await r
           .getSignatureStatuses([signature as Signature], { searchTransactionHistory: true })
@@ -263,7 +272,7 @@ export function createChain({ rpcUrl, logger, now, timeoutMs = TIMEOUT_MS }: Cha
         const settled = status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized';
         return !settled ? 'pending' : status.err ? 'failed' : 'success';
       }
-      return height !== null && lastValidBlockHeight !== null && height > lastValidBlockHeight ? 'expired' : 'pending';
+      return valid ? 'pending' : 'expired';
     },
 
     async getLookupTables(addresses) {
