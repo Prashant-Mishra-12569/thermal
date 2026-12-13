@@ -1,3 +1,4 @@
+import * as kit from '@solana/kit';
 import {
   address as toAddress,
   createSolanaRpc,
@@ -62,6 +63,49 @@ export interface ChainService {
    * fail. Never throws. Sending the same transaction again is safe: it can land only once.
    */
   sendTransaction(wire: string, options: { check: boolean }): Promise<SendState>;
+  /**
+   * Why a transaction that landed failed, in one short line from its own program logs, such as
+   * "Jupiter failed: custom program error: 0x1771". Null when it can't be read. Never throws.
+   */
+  getFailure(signature: string): Promise<string | null>;
+}
+
+/** Programs a failed buy can stop in, named so a log line says who stopped it. */
+const PROGRAM_NAMES: Record<string, string> = {
+  JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4: 'Jupiter',
+  L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95: 'Phantom Lighthouse',
+  ComputeBudget111111111111111111111111111111: 'Compute budget',
+  '11111111111111111111111111111111': 'System',
+  TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: 'Token',
+  TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: 'Token 2022',
+  ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL: 'Token account',
+};
+
+/** Error codes by number, to name a transaction error such as BLOCKHASH_NOT_FOUND without its long message. */
+const ERROR_NAMES = new Map(
+  Object.entries(kit)
+    .filter(([key, value]) => key.startsWith('SOLANA_ERROR__TRANSACTION_ERROR__') && typeof value === 'number')
+    .map(([key, value]) => [value as number, key.slice('SOLANA_ERROR__TRANSACTION_ERROR__'.length)]),
+);
+
+/** A short name for the error that a network check gave, with its details when it has any. */
+export function errorName(cause: unknown): string | null {
+  if (!isSolanaError(cause)) return null;
+  const { __code, ...details } = cause.context as { __code: number } & Record<string, unknown>;
+  const name = ERROR_NAMES.get(__code) ?? `error ${__code}`;
+  const extra = Object.keys(details).length ? ` ${JSON.stringify(details, (_, v) => (typeof v === 'bigint' ? v.toString() : v))}` : '';
+  return `${name}${extra}`;
+}
+
+/** The log line that says which program failed and how, with the program named. */
+export function failureLine(logs: readonly string[] | null | undefined, err: unknown): string | null {
+  const line = [...(logs ?? [])].reverse().find((l) => / failed: /.test(l));
+  const text = line
+    ? line.replace(/^Program (\w+) failed: /, (_, id: string) => `${PROGRAM_NAMES[id] ?? id} failed: `)
+    : err
+      ? typeof err === 'string' ? err : JSON.stringify(err, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
+      : null;
+  return text ? text.slice(0, 200) : null;
 }
 
 /** Carries no details: RPC errors may contain the keyed URL. */
@@ -248,8 +292,27 @@ export function createChain({ rpcUrl, logger, now, timeoutMs = TIMEOUT_MS }: Cha
       } catch (err) {
         // Only a failed check proves that it was not sent. A timeout or a lost answer proves nothing.
         const refused = isSolanaError(err, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE);
-        logger.warn('solana send failed', { refused, name: err instanceof Error ? err.name : 'unknown' });
+        // The network's own check says why, in its program logs. The line keeps it, for exports without fields.
+        const reason = refused ? failureLine(err.context.logs, errorName(err.cause)) : null;
+        logger.warn(`solana send failed: ${refused ? 'refused' : 'not known'}${reason ? ` (${reason})` : ''}`, {
+          refused,
+          name: err instanceof Error ? err.name : 'unknown',
+          reason,
+        });
         return refused ? 'refused' : 'unknown';
+      }
+    },
+
+    async getFailure(signature) {
+      try {
+        const tx = await ask('getTransaction', (r, options) =>
+          r
+            .getTransaction(signature as Signature, { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 })
+            .send(options),
+        );
+        return tx ? failureLine(tx.meta?.logMessages, tx.meta?.err) : null;
+      } catch {
+        return null;
       }
     },
   };

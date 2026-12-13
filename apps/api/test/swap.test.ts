@@ -27,6 +27,7 @@ let balances: Balances;
 let landing: ReturnType<typeof vi.fn<ChainService['getLanding']>>;
 let sends: ReturnType<typeof vi.fn<ChainService['sendTransaction']>>;
 let tables: ReturnType<typeof vi.fn<ChainService['getLookupTables']>>;
+let failure: ReturnType<typeof vi.fn<ChainService['getFailure']>>;
 let onBuy: ReturnType<typeof vi.fn<(wallet: string) => void>>;
 let user: TestWallet;
 /** Every response body. */
@@ -55,6 +56,7 @@ beforeEach(() => {
   landing = vi.fn(async (): Promise<LandingState> => 'pending');
   sends = vi.fn(async (): Promise<SendState> => 'sent');
   tables = vi.fn(async () => ({}));
+  failure = vi.fn(async (): Promise<string | null> => null);
   onBuy = vi.fn();
   user = createWallet();
   seen = '';
@@ -79,6 +81,7 @@ const makeApp = () =>
         getLanding: landing,
         getLookupTables: tables,
         sendTransaction: sends,
+        getFailure: failure,
       },
       answerWithinMs: 100,
       watchEveryMs: 20,
@@ -569,6 +572,9 @@ describe('POST /v1/swap/execute with a copy the wallet changed', () => {
     const { requestId, copy } = await phantom();
     sends.mockResolvedValue('refused');
     expect((await execute(requestId, copy)).body).toMatchObject({ status: 'failed', problem: { code: 'NOT_ACCEPTED' } });
+    expect(log.text()).toContain('swap copy sent to solana: refused');
+    expect(log.text()).toContain('swap result failed NOT_ACCEPTED');
+    expect(failure).not.toHaveBeenCalled();
     expect(sends).toHaveBeenCalledTimes(1);
     expect(landing).not.toHaveBeenCalled();
   });
@@ -576,7 +582,11 @@ describe('POST /v1/swap/execute with a copy the wallet changed', () => {
   it('tells when it landed but failed, expired, or is not known yet', async () => {
     let { requestId, copy } = await phantom();
     landing.mockResolvedValue('failed');
+    failure.mockResolvedValue('Jupiter failed: custom program error: 0x1771');
     expect((await execute(requestId, copy)).body).toMatchObject({ status: 'failed', problem: { code: 'SWAP_FAILED' } });
+    // The reason is in the log line itself, so a plain log export shows it.
+    expect(log.text()).toContain('swap result failed SWAP_FAILED (Jupiter failed: custom program error: 0x1771)');
+    expect(log.text()).toContain('swap copy sent to solana: sent');
     ({ requestId, copy } = await phantom());
     landing.mockResolvedValue('expired');
     expect((await execute(requestId, copy)).body).toMatchObject({ status: 'failed', problem: { code: 'ORDER_EXPIRED' } });

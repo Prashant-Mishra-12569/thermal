@@ -122,6 +122,7 @@ beforeEach(async () => {
         getLanding: async () => 'pending',
         getLookupTables: async () => ({}),
         sendTransaction: async () => 'unknown',
+        getFailure: async () => null,
       },
     },
     jwtSecret: SECRET,

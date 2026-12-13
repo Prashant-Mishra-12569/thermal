@@ -318,12 +318,16 @@ export function createSwap(deps: SwapDeps): SwapService {
   async function outcome(wallet: string, o: StoredOrder, sent: NonNullable<StoredOrder['sent']>): Promise<ExecuteResult> {
     const result = await sent.result;
     const signature = result.signature ?? sent.signature;
-    const answer = (status: ExecuteResult['status'], why: Problem | null, outAmount: string | null = null) => {
-      logger[status === 'success' ? 'info' : 'warn']('swap result', {
+    const answer = (status: ExecuteResult['status'], why: Problem | null, outAmount: string | null = null, reason: string | null = null) => {
+      // The outcome is in the line itself too, so it shows where only the line is kept, like a log export.
+      const code = result.kind === 'refused' && result.code !== null ? `jupiter code ${result.code}` : null;
+      const line = ['swap result', status, why?.code, code, reason && `(${reason})`].filter(Boolean).join(' ');
+      logger[status === 'success' ? 'info' : 'warn'](line, {
         wallet: shortAddress(wallet),
         status,
         problem: why?.code ?? null,
         code: result.kind === 'refused' ? result.code : null,
+        reason,
       });
       return { status, signature, outAmount, problem: why };
     };
@@ -343,7 +347,11 @@ export function createSwap(deps: SwapDeps): SwapService {
     }
     const state = signature ? await chain.getLanding(signature, o.lastValidBlockHeight).catch(() => 'pending') : 'pending';
     if (state === 'success') return bought(null);
-    if (state === 'failed') return answer('failed', problem('SWAP_FAILED'));
+    if (state === 'failed') {
+      // It landed and a program stopped it. Which one, and why, decides the next fix, so it goes in the log.
+      const reason = signature ? await chain.getFailure(signature).catch(() => null) : null;
+      return answer('failed', problem('SWAP_FAILED'), null, reason ?? 'reason not readable');
+    }
     if (state === 'expired') return answer('failed', problem('ORDER_EXPIRED'));
     return answer('unknown', problem('STATUS_UNKNOWN'));
   }
@@ -361,7 +369,9 @@ export function createSwap(deps: SwapDeps): SwapService {
       throw unavailable();
     });
     const check = checkWalletCopy(wallet, o.transaction, signed, known);
-    logger[check.ok ? 'info' : 'warn']('swap wallet copy', {
+    const steps = check.added.join(',');
+    const line = `swap wallet copy ${check.ok ? 'ok' : `refused: ${check.why}`}${steps ? `, added ${steps}` : ''}`;
+    logger[check.ok ? 'info' : 'warn'](line, {
       wallet: shortAddress(wallet),
       ok: check.ok,
       why: check.ok ? null : check.why,
@@ -384,6 +394,7 @@ export function createSwap(deps: SwapDeps): SwapService {
    */
   async function broadcast(wire: string, signature: string, lastValidBlockHeight: bigint | null): Promise<SendResult> {
     const first = await chain.sendTransaction(wire, { check: true });
+    logger[first === 'sent' ? 'info' : 'warn'](`swap copy sent to solana: ${first}`);
     if (first === 'refused') return { kind: 'refused', code: null, signature: null };
     const started = performance.now();
     for (;;) {
@@ -421,7 +432,7 @@ export function createSwap(deps: SwapDeps): SwapService {
     }
     const { sent } = o;
     return within(outcome(wallet, o, sent), answerWithinMs, (): ExecuteResult => {
-      logger.warn('swap result', { wallet: shortAddress(wallet), status: 'unknown', problem: 'SLOW' });
+      logger.warn('swap result unknown SLOW', { wallet: shortAddress(wallet), status: 'unknown', problem: 'SLOW' });
       return { status: 'unknown', signature: sent.signature, outAmount: null, problem: problem('STATUS_UNKNOWN') };
     });
   }

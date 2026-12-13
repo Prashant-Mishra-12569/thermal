@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { SKR_MINT, USDC_MINT } from '@thermal/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ceilUnits, fromBaseUnits } from '../src/lib/amount.js';
-import { createChain, powersOf } from '../src/services/chain.js';
+import { createChain, failureLine, powersOf } from '../src/services/chain.js';
 import { SIGNATURE } from './helpers/jupiter.js';
 import { captureLogger } from './helpers/log.js';
 import { createWallet } from './helpers/wallet.js';
@@ -171,10 +171,62 @@ describe('chain service', () => {
       rpcError: { code: -32002, message: 'Transaction simulation failed', data: { err: 'BlockhashNotFound', logs: [], accounts: null, unitsConsumed: 0 } },
     });
     expect(await make().sendTransaction('AQID', { check: true })).toBe('refused');
+    expect(log.text()).toContain('solana send failed: refused (BLOCKHASH_NOT_FOUND)');
+    replies.sendTransaction = () => ({
+      rpcError: {
+        code: -32002,
+        message: 'Transaction simulation failed',
+        data: {
+          err: { InstructionError: [4, { Custom: 6001 }] },
+          logs: [
+            'Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]',
+            'Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 failed: custom program error: 0x1771',
+          ],
+          accounts: null,
+          unitsConsumed: 0,
+        },
+      },
+    });
+    expect(await make().sendTransaction('AQID', { check: true })).toBe('refused');
+    expect(log.text()).toContain('solana send failed: refused (Phantom Lighthouse failed: custom program error: 0x1771)');
     delete replies.sendTransaction;
     expect(await make().sendTransaction('AQID', { check: true })).toBe('unknown');
     expect(await createChain({ rpcUrl: undefined, logger: log.logger }).sendTransaction('AQID', { check: true })).toBe('unknown');
     expect(log.text()).not.toContain('rpc-key-value');
+  });
+
+  it('reads why a landed transaction failed, from its own logs', async () => {
+    const logs = [
+      'Program ComputeBudget111111111111111111111111111111 invoke [1]',
+      'Program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 invoke [1]',
+      'Program log: Error: SlippageToleranceExceeded',
+      'Program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 failed: custom program error: 0x1771',
+    ];
+    const asked: any[] = [];
+    replies.getTransaction = (params) => (
+      asked.push(params),
+      { slot: 1, blockTime: null, transaction: null, meta: { err: { InstructionError: [1, { Custom: 6001 }] }, logMessages: logs } }
+    );
+    expect(await make().getFailure(SIGNATURE)).toBe('Jupiter failed: custom program error: 0x1771');
+    expect(asked[0]?.[0]).toBe(SIGNATURE);
+    expect(asked[0]?.[1]).toMatchObject({ encoding: 'json', maxSupportedTransactionVersion: 0 });
+    replies.getTransaction = () => null;
+    expect(await make().getFailure(SIGNATURE)).toBeNull();
+    delete replies.getTransaction;
+    expect(await make().getFailure(SIGNATURE)).toBeNull();
+    expect(log.text()).not.toContain('rpc-key-value');
+  });
+
+  it('names the program that stopped a buy', () => {
+    const lighthouse = 'Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 failed: custom program error: 0x1772';
+    expect(failureLine(['Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]', lighthouse], null)).toBe(
+      'Phantom Lighthouse failed: custom program error: 0x1772',
+    );
+    expect(failureLine(['Program Abc123 failed: x'], null)).toBe('Abc123 failed: x');
+    expect(failureLine([], { InstructionError: [2, { Custom: 1 }] })).toBe('{"InstructionError":[2,{"Custom":1}]}');
+    expect(failureLine(null, 'InsufficientFundsForFee')).toBe('InsufficientFundsForFee');
+    expect(failureLine(undefined, null)).toBeNull();
+    expect(failureLine([`Program X failed: ${'a'.repeat(500)}`], null)).toHaveLength(200);
   });
 
   it('fails without the key in the error or the log', async () => {
