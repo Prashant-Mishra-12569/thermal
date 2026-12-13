@@ -120,6 +120,8 @@ beforeEach(async () => {
         },
         getBalances: async () => ({ sol: null, usdc: null, skr: null }),
         getLanding: async () => 'pending',
+        getLookupTables: async () => ({}),
+        sendTransaction: async () => 'unknown',
       },
     },
     jwtSecret: SECRET,

@@ -1,9 +1,12 @@
 import {
   address,
   appendTransactionMessageInstruction,
+  appendTransactionMessageInstructions,
   blockhash,
   compileTransaction,
   createTransactionMessage,
+  decompileTransactionMessage,
+  getCompiledTransactionMessageDecoder,
   getBase64EncodedWireTransaction,
   getTransactionDecoder,
   pipe,
@@ -121,4 +124,58 @@ export function fakeJupiter(logger: Logger) {
     orders: () => calls.filter((c) => c.url.pathname.endsWith('/order')),
     executes: () => calls.filter((c) => c.url.pathname.endsWith('/execute')),
   };
+}
+
+export const LIGHTHOUSE = address('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
+export const COMPUTE_BUDGET = address('ComputeBudget111111111111111111111111111111');
+
+/** SetComputeUnitLimit and SetComputeUnitPrice, as wallets add them. */
+export function budgetSteps(units: number, microLamports: bigint) {
+  const limit = new Uint8Array(5);
+  limit[0] = 2;
+  new DataView(limit.buffer).setUint32(1, units, true);
+  const price = new Uint8Array(9);
+  price[0] = 3;
+  new DataView(price.buffer).setBigUint64(1, microLamports, true);
+  return [
+    { programAddress: COMPUTE_BUDGET, data: limit },
+    { programAddress: COMPUTE_BUDGET, data: price },
+  ];
+}
+
+type Step = Parameters<typeof appendTransactionMessageInstruction>[0];
+
+/**
+ * What Phantom returns from signTransactions: the same steps, with its own network fee and a Lighthouse check
+ * added, compiled again and signed. `change` edits the steps before compiling, to make a copy that is not fine.
+ */
+export function walletCopy(
+  wallet: TestWallet,
+  wire: string,
+  {
+    units = 400_000,
+    microLamports = 1_000n,
+    change = (steps: Step[]) => steps,
+    blockhash: newBlockhash,
+  }: { units?: number; microLamports?: bigint; change?: (steps: Step[]) => Step[]; blockhash?: string } = {},
+): string {
+  const decompiled = decompileTransactionMessage(getCompiledTransactionMessageDecoder().decode(decode(wire).messageBytes));
+  const check: Step = {
+    programAddress: LIGHTHOUSE,
+    accounts: [{ address: address(wallet.address), role: 0 }],
+    data: new Uint8Array([4, 1, 2, 3]),
+  };
+  const steps = change([...budgetSteps(units, microLamports), ...(decompiled.instructions as Step[]), check]);
+  const lifetime = decompiled.lifetimeConstraint as { blockhash: string };
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayer(address(wallet.address), m),
+    (m) =>
+      setTransactionMessageLifetimeUsingBlockhash(
+        { blockhash: blockhash(newBlockhash ?? lifetime.blockhash), lastValidBlockHeight: 1000n },
+        m,
+      ),
+    (m) => appendTransactionMessageInstructions(steps, m),
+  );
+  return signTransaction(wallet, getBase64EncodedWireTransaction(compileTransaction(message)));
 }

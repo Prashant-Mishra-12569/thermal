@@ -1,4 +1,14 @@
-import { address as toAddress, createSolanaRpc, isOffCurveAddress, type Signature } from '@solana/kit';
+import {
+  address as toAddress,
+  createSolanaRpc,
+  fetchAddressesForLookupTables,
+  isOffCurveAddress,
+  isSolanaError,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  type AddressesByLookupTableAddress,
+  type Base64EncodedWireTransaction,
+  type Signature,
+} from '@solana/kit';
 import { NATIVE_SOL_ADDRESS, SKR_MINT, USDC_MINT, type TokenPowers } from '@thermal/shared';
 import { TtlCache } from '../lib/cache.js';
 import type { Logger } from '../lib/logger.js';
@@ -30,6 +40,12 @@ export interface Balances {
 /** `expired` is certain: the transaction did not land and no longer can. */
 export type LandingState = 'success' | 'failed' | 'expired' | 'pending';
 
+/**
+ * `refused`: the network checked it first and turned it down, so it was not sent and cannot land.
+ * `unknown`: it may have been sent.
+ */
+export type SendState = 'sent' | 'refused' | 'unknown';
+
 export interface ChainService {
   /** Null when the address is not a token. Throws ChainError when the RPC fails. */
   getMint(mint: string): Promise<MintInfo | null>;
@@ -39,6 +55,13 @@ export interface ChainService {
   getBalances(wallet: string): Promise<Balances>;
   /** Reads only. Throws ChainError when the RPC fails. */
   getLanding(signature: string, lastValidBlockHeight: bigint | null): Promise<LandingState>;
+  /** The addresses in each lookup table. Throws ChainError when the RPC fails. */
+  getLookupTables(addresses: readonly string[]): Promise<AddressesByLookupTableAddress>;
+  /**
+   * Sends a signed transaction once. With `check`, the network simulates it first and refuses one that would
+   * fail. Never throws. Sending the same transaction again is safe: it can land only once.
+   */
+  sendTransaction(wire: string, options: { check: boolean }): Promise<SendState>;
 }
 
 /** Carries no details: RPC errors may contain the keyed URL. */
@@ -197,6 +220,37 @@ export function createChain({ rpcUrl, logger, now, timeoutMs = TIMEOUT_MS }: Cha
         return !settled ? 'pending' : status.err ? 'failed' : 'success';
       }
       return height !== null && lastValidBlockHeight !== null && height > lastValidBlockHeight ? 'expired' : 'pending';
+    },
+
+    async getLookupTables(addresses) {
+      if (addresses.length === 0) return {};
+      return ask('getMultipleAccounts', (r, options) =>
+        fetchAddressesForLookupTables(
+          addresses.map((a) => toAddress(a)),
+          r,
+          { commitment: 'confirmed', ...options },
+        ),
+      );
+    },
+
+    async sendTransaction(wire, { check }) {
+      if (!rpc) return 'unknown';
+      try {
+        await rpc
+          .sendTransaction(wire as Base64EncodedWireTransaction, {
+            encoding: 'base64',
+            skipPreflight: !check,
+            preflightCommitment: 'confirmed',
+            maxRetries: 0n,
+          })
+          .send({ abortSignal: AbortSignal.timeout(timeoutMs) });
+        return 'sent';
+      } catch (err) {
+        // Only a failed check proves that it was not sent. A timeout or a lost answer proves nothing.
+        const refused = isSolanaError(err, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE);
+        logger.warn('solana send failed', { refused, name: err instanceof Error ? err.name : 'unknown' });
+        return refused ? 'refused' : 'unknown';
+      }
     },
   };
 }

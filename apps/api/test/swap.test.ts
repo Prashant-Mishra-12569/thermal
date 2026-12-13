@@ -4,11 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js';
 import type { Db } from '../src/db/types.js';
 import { signSession } from '../src/lib/session.js';
-import type { Balances, ChainService, LandingState } from '../src/services/chain.js';
+import type { Balances, ChainService, LandingState, SendState } from '../src/services/chain.js';
 import { createMarket } from '../src/services/market.js';
 import { fakeCoinGecko } from './helpers/coingecko.js';
 import { powersOf } from '../src/services/chain.js';
-import { buildTransaction, decode, fakeJupiter, signTransaction, SIGNATURE } from './helpers/jupiter.js';
+import { buildTransaction, decode, fakeJupiter, signTransaction, SIGNATURE, walletCopy } from './helpers/jupiter.js';
 import { captureLogger } from './helpers/log.js';
 import { createTestDb } from './helpers/pglite.js';
 import { createWallet, type TestWallet } from './helpers/wallet.js';
@@ -25,6 +25,8 @@ let log: ReturnType<typeof captureLogger>;
 let app: ReturnType<typeof createApp>;
 let balances: Balances;
 let landing: ReturnType<typeof vi.fn<ChainService['getLanding']>>;
+let sends: ReturnType<typeof vi.fn<ChainService['sendTransaction']>>;
+let tables: ReturnType<typeof vi.fn<ChainService['getLookupTables']>>;
 let onBuy: ReturnType<typeof vi.fn<(wallet: string) => void>>;
 let user: TestWallet;
 /** Every response body. */
@@ -51,6 +53,8 @@ beforeEach(() => {
   };
   balances = { sol: 2_000_000_000n, usdc: 25_500_000n, skr: 0n };
   landing = vi.fn(async (): Promise<LandingState> => 'pending');
+  sends = vi.fn(async (): Promise<SendState> => 'sent');
+  tables = vi.fn(async () => ({}));
   onBuy = vi.fn();
   user = createWallet();
   seen = '';
@@ -73,6 +77,8 @@ const makeApp = () =>
         getMint: async (mint) => (mint === NOT_A_TOKEN ? null : { decimals: 5, mintAuthority: null, freezeAuthority: null, powers: powersOf() }),
         getBalances: async () => balances,
         getLanding: landing,
+        getLookupTables: tables,
+        sendTransaction: sends,
       },
       answerWithinMs: 100,
       watchEveryMs: 20,
@@ -123,7 +129,6 @@ describe('POST /v1/swap/order', () => {
       // 0.1% of $10.02, and 10,000 lamports at $50.
       feeUsd: 0.0105,
       expiresAt: clock / 1000 + 50,
-      send: 'wallet',
       problem: null,
     });
     const [call] = jup.orders();
@@ -314,10 +319,11 @@ describe('POST /v1/swap/execute', () => {
     const changed = signTransaction(user, buildTransaction(user.address));
     expect(codeOf(await execute(requestId, changed))).toEqual([400, 'TRANSACTION_CHANGED']);
     for (const bad of ['AAAA', 'AAAAAAAAAAAAAAAA']) {
-      expect((await execute(requestId, bad)).body.error.code).toMatch(/^(BAD_TRANSACTION|TRANSACTION_CHANGED)$/);
+      expect((await execute(requestId, bad)).body.error.code).toMatch(/^(BAD_TRANSACTION|TRANSACTION_CHANGED|BAD_SIGNATURE)$/);
     }
     expect(codeOf(await execute(requestId, 'not base64!'))).toEqual([400, 'VALIDATION_ERROR']);
     expect(jup.executes()).toHaveLength(0);
+    expect(sends).not.toHaveBeenCalled();
     // The real one still works after that.
     expect((await execute(requestId, signed)).body.status).toBe('success');
   });
@@ -525,62 +531,111 @@ describe('POST /v1/swap/execute', () => {
   });
 });
 
-describe('POST /v1/swap/sent', () => {
-  const OTHER_SIGNATURE = '3Z8gYqx1uU3bUbWNmVnvyQwLhUWkAnELYkEBTH8F2dMQa1v3TkTt4hdkmdKwWxmEyeWWDRRJZ8a6tEoV7S7RAZbh';
-  const sent = (requestId: string, signature = SIGNATURE, as?: TestWallet) =>
-    send('POST', '/v1/swap/sent', { requestId, signature }, as);
+describe('POST /v1/swap/execute with a copy the wallet changed', () => {
+  /** An order, and Phantom's signed copy of it with its own fee and a Lighthouse check. */
+  async function phantom(options?: Parameters<typeof walletCopy>[2]) {
+    const { body } = await order();
+    const copy = walletCopy(user, body.transaction, options);
+    const tx = decode(copy);
+    const id = getBase58Decoder().decode(tx.signatures[user.address as keyof typeof tx.signatures]!);
+    return { requestId: body.requestId as string, copy, id };
+  }
 
-  it('lets the wallet send an order where the user is the only signer, and leaves out market makers', async () => {
-    expect((await order()).body.send).toBe('wallet');
-    jup.state.order = { router: 'jupiterz', transaction: buildTransaction(user.address, createWallet().address) };
-    expect((await order()).body.send).toBe('server');
-    jup.state.order = { transaction: '', errorCode: 1 };
-    expect((await order()).body.send).toBeNull();
-    for (const call of jup.orders()) expect(call.url.searchParams.get('excludeRouters')).toBe('jupiterz');
-  });
-
-  it('only watches the chain: sends nothing and never uses our Jupiter key for it', async () => {
-    const { requestId } = await approved();
+  it('sends a copy that is still our buy itself, checked first, and never through Jupiter', async () => {
+    const { requestId, copy, id } = await phantom();
     landing.mockResolvedValueOnce('pending').mockResolvedValue('success');
-    expect((await sent(requestId)).body).toEqual({ status: 'success', signature: SIGNATURE, outAmount: null, problem: null });
-    expect(landing).toHaveBeenCalledWith(SIGNATURE, 1000n);
+    expect((await execute(requestId, copy)).body).toEqual({ status: 'success', signature: id, outAmount: null, problem: null });
+    expect(sends.mock.calls[0]).toEqual([copy, { check: true }]);
+    // Sent again while it was not seen yet, without the check.
+    expect(sends.mock.calls.slice(1)).toEqual([[copy, { check: false }]]);
+    expect(landing).toHaveBeenCalledWith(id, 1000n);
     expect(jup.executes()).toHaveLength(0);
-    // Asking again is safe, and the after-buy step runs once.
-    expect((await sent(requestId)).body.status).toBe('success');
     expect(onBuy).toHaveBeenCalledExactlyOnceWith(user.address);
+    expect(log.text()).toContain('swap wallet copy');
   });
 
-  it('says how it went when it did not go through, and says it is unsure while it is pending', async () => {
-    const { requestId } = await approved();
-    expect((await sent(requestId)).body).toMatchObject({ status: 'unknown', problem: { code: 'STATUS_UNKNOWN' } });
+  it('sends it once when the app asks again, and answers the same', async () => {
+    const { requestId, copy } = await phantom();
+    landing.mockResolvedValue('success');
+    const [a, b] = await Promise.all([execute(requestId, copy), execute(requestId, copy)]);
+    expect(a.body).toEqual(b.body);
+    expect(sends.mock.calls.filter(([, o]) => o.check)).toHaveLength(1);
+    expect((await execute(requestId, copy)).body.status).toBe('success');
+    expect(sends.mock.calls.filter(([, o]) => o.check)).toHaveLength(1);
+    expect(onBuy).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing was bought when the network check turns it down', async () => {
+    const { requestId, copy } = await phantom();
+    sends.mockResolvedValue('refused');
+    expect((await execute(requestId, copy)).body).toMatchObject({ status: 'failed', problem: { code: 'NOT_ACCEPTED' } });
+    expect(sends).toHaveBeenCalledTimes(1);
+    expect(landing).not.toHaveBeenCalled();
+  });
+
+  it('tells when it landed but failed, expired, or is not known yet', async () => {
+    let { requestId, copy } = await phantom();
     landing.mockResolvedValue('failed');
-    expect((await sent(requestId)).body).toMatchObject({ status: 'failed', problem: { code: 'SWAP_FAILED' } });
+    expect((await execute(requestId, copy)).body).toMatchObject({ status: 'failed', problem: { code: 'SWAP_FAILED' } });
+    ({ requestId, copy } = await phantom());
     landing.mockResolvedValue('expired');
-    expect((await sent(requestId)).body).toMatchObject({ status: 'failed', problem: { code: 'ORDER_EXPIRED' } });
+    expect((await execute(requestId, copy)).body).toMatchObject({ status: 'failed', problem: { code: 'ORDER_EXPIRED' } });
+    ({ requestId, copy } = await phantom());
+    landing.mockResolvedValue('pending');
+    sends.mockResolvedValue('unknown');
+    expect((await execute(requestId, copy)).body).toMatchObject({ status: 'unknown', problem: { code: 'STATUS_UNKNOWN' } });
     expect(onBuy).not.toHaveBeenCalled();
   });
 
-  it('keeps one signature per order and refuses orders that are not for the wallet to send', async () => {
-    const { requestId } = await approved();
-    await sent(requestId);
-    expect(codeOf(await sent(requestId, OTHER_SIGNATURE))).toEqual([409, 'ALREADY_SENT']);
-    expect(codeOf(await sent(requestId, SIGNATURE, createWallet()))).toEqual([404, 'ORDER_NOT_FOUND']);
-    expect(codeOf(await sent('request-unknown'))).toEqual([404, 'ORDER_NOT_FOUND']);
-    jup.state.order = { router: 'jupiterz', transaction: buildTransaction(user.address, createWallet().address) };
-    const maker = await order();
-    expect(codeOf(await sent(maker.body.requestId))).toEqual([409, 'NOT_WALLET_ORDER']);
+  it('watches without an end height when the wallet used a newer blockhash', async () => {
+    const { requestId, copy, id } = await phantom({ blockhash: '4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn' });
+    landing.mockResolvedValue('success');
+    expect((await execute(requestId, copy)).body.status).toBe('success');
+    expect(landing).toHaveBeenCalledWith(id, null);
   });
 
-  it('still lets an older app send a wallet order through us', async () => {
-    const { requestId, signed } = await approved();
-    expect((await execute(requestId, signed)).body.status).toBe('success');
+  it('sends nothing when a step of the buy was changed, dropped or added', async () => {
+    const other = createWallet().address;
+    const changes: ((steps: any[]) => any[])[] = [
+      // Other data in the buy step.
+      (steps) => steps.map((s) => (s.programAddress === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr' ? { ...s, data: new Uint8Array([1]) } : s)),
+      // The buy step left out.
+      (steps) => steps.filter((s) => s.programAddress !== 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),
+      // A step of an unknown program, here a memo that names someone else.
+      (steps) => [...steps, { programAddress: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', accounts: [{ address: other, role: 0 }], data: new Uint8Array([9]) }],
+      // A system transfer to someone else.
+      (steps) => [...steps, { programAddress: '11111111111111111111111111111111', accounts: [{ address: user.address, role: 3 }, { address: other, role: 1 }], data: new Uint8Array([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]) }],
+    ];
+    for (const change of changes) {
+      const { requestId, copy } = await phantom({ change });
+      expect(codeOf(await execute(requestId, copy))).toEqual([400, 'TRANSACTION_CHANGED']);
+    }
+    // A network fee over 0.005 SOL.
+    const costly = await phantom({ units: 1_400_000, microLamports: 4_000_000n });
+    expect(codeOf(await execute(costly.requestId, costly.copy))).toEqual([400, 'TRANSACTION_CHANGED']);
+    expect(sends).not.toHaveBeenCalled();
+    expect(jup.executes()).toHaveLength(0);
   });
 
-  it('needs sign-in and a real signature, and takes no extra fields', async () => {
-    const { requestId } = await approved();
-    expect((await send('POST', '/v1/swap/sent', { requestId, signature: SIGNATURE }, null)).status).toBe(401);
-    expect(codeOf(await sent(requestId, 'not-a-signature'))).toEqual([400, 'VALIDATION_ERROR']);
-    expect((await send('POST', '/v1/swap/sent', { requestId, signature: SIGNATURE, signedTransaction: 'AAAA' })).status).toBe(400);
+  it('sends nothing that another wallet signed, or that someone else must sign too', async () => {
+    const { requestId, copy } = await phantom();
+    expect(codeOf(await execute(requestId, signTransaction(createWallet(), copy, user.address)))).toEqual([400, 'BAD_SIGNATURE']);
+    expect(codeOf(await execute(requestId, copy, createWallet()))).toEqual([404, 'ORDER_NOT_FOUND']);
+    jup.state.order = { transaction: buildTransaction(user.address, createWallet().address) };
+    const sponsored = await order();
+    const changed = walletCopy(user, buildTransaction(user.address));
+    expect(codeOf(await execute(sponsored.body.requestId, changed))).toEqual([400, 'TRANSACTION_CHANGED']);
+    expect(sends).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing after the quote expired, or when the lookup tables cannot be read', async () => {
+    let { requestId, copy } = await phantom();
+    clock += 51_000;
+    expect(codeOf(await execute(requestId, copy))).toEqual([409, 'ORDER_EXPIRED']);
+    ({ requestId, copy } = await phantom());
+    tables.mockRejectedValue(new Error('rpc'));
+    expect(codeOf(await execute(requestId, copy))).toEqual([502, 'SWAP_UNAVAILABLE']);
+    expect(sends).not.toHaveBeenCalled();
   });
 });
 
@@ -627,7 +682,6 @@ it('answers 503 when buying is not set up', async () => {
   app = createApp({ logger: log.logger });
   expect((await order()).status).toBe(503);
   expect((await execute('x', 'AAAA')).status).toBe(503);
-  expect((await send('POST', '/v1/swap/sent', { requestId: 'x', signature: SIGNATURE })).status).toBe(503);
   expect((await send('GET', '/v1/wallet/balances')).status).toBe(503);
   expect((await send('GET', `/v1/token/${BONK}`)).status).toBe(503);
 });

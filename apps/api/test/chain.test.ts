@@ -26,7 +26,8 @@ describe('chain service', () => {
         methods.push(method);
         const reply = replies[method];
         res.writeHead(reply ? 200 : 500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ jsonrpc: '2.0', id, result: reply?.(params) }));
+        const result = reply?.(params) as { rpcError?: unknown } | undefined;
+        res.end(JSON.stringify(result?.rpcError ? { jsonrpc: '2.0', id, error: result.rpcError } : { jsonrpc: '2.0', id, result }));
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -131,6 +132,49 @@ describe('chain service', () => {
     expect(await landing(null, 1000, 1000n)).toBe('pending');
     expect(await landing(null, 1001, 1000n)).toBe('expired');
     expect(await landing(null, 99_999, null)).toBe('pending');
+  });
+
+  it('reads the addresses in lookup tables', async () => {
+    const table = createWallet().address;
+    const inside = [createWallet().address, createWallet().address];
+    replies.getMultipleAccounts = () =>
+      value([
+        {
+          data: {
+            program: 'address-lookup-table',
+            parsed: {
+              type: 'lookupTable',
+              info: { addresses: inside, authority: wallet, deactivationSlot: '18446744073709551615', lastExtendedSlot: '1', lastExtendedSlotStartIndex: 0 },
+            },
+            space: 120,
+          },
+          executable: false,
+          lamports: 1,
+          owner: 'AddressLookupTab1e1111111111111111111111111',
+          space: 120,
+        },
+      ]);
+    expect(await make().getLookupTables([table])).toEqual({ [table]: inside });
+    expect(await make().getLookupTables([])).toEqual({});
+  });
+
+  it('sends with the network check first, and only a failed check counts as not sent', async () => {
+    const sent: any[] = [];
+    replies.sendTransaction = (params) => (sent.push(params), SIGNATURE);
+    expect(await make().sendTransaction('AQID', { check: true })).toBe('sent');
+    expect(await make().sendTransaction('AQID', { check: false })).toBe('sent');
+    expect(sent.map(([wire, o]) => [wire, o.encoding, o.skipPreflight])).toEqual([
+      ['AQID', 'base64', false],
+      ['AQID', 'base64', true],
+    ]);
+    replies.sendTransaction = () => ({
+      rpcError: { code: -32002, message: 'Transaction simulation failed', data: { err: 'BlockhashNotFound', logs: [], accounts: null, unitsConsumed: 0 } },
+    });
+    expect(await make().sendTransaction('AQID', { check: true })).toBe('refused');
+    delete replies.sendTransaction;
+    expect(await make().sendTransaction('AQID', { check: true })).toBe('unknown');
+    expect(await createChain({ rpcUrl: undefined, logger: log.logger }).sendTransaction('AQID', { check: true })).toBe('unknown');
+    expect(log.text()).not.toContain('rpc-key-value');
   });
 
   it('fails without the key in the error or the log', async () => {
