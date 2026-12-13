@@ -235,26 +235,29 @@ describe('reading the sample', () => {
     return wallet;
   };
 
-  it('reads each wallet about every 2 hours, with an overlap and no duplicates', async () => {
+  it('reads each wallet about every 45 minutes, with an overlap and no duplicates', async () => {
     const rows = [buy(A, HOUR)];
     const wallet = await add(rows);
     const pulse = make();
     await pulse.read();
     expect(cg.calls).toHaveLength(0); // read a minute ago
-    later(2 * HOUR);
-    const cursor = nowSec() - 2 * HOUR - MIN;
+    later(30 * MIN);
+    await pulse.read();
+    expect(cg.calls).toHaveLength(0); // not its turn yet
+    later(15 * MIN);
+    const cursor = nowSec() - 45 * MIN - MIN;
     rows.push(buy(B, 30 * MIN), { tx: 'late', ts: cursor - 10 * MIN, to: C });
     await pulse.read();
     await pulse.read();
     expect(cg.calls).toHaveLength(1);
     expect(await stored(wallet)).toEqual([C, B]);
     expect(Date.parse(`${cg.calls[0]!.searchParams.get('from')}Z`) / 1000).toBe(Math.floor((cursor - 15 * MIN) / MIN) * MIN);
-    later(2 * HOUR);
+    later(45 * MIN);
     await pulse.read();
     expect(await stored(wallet)).toEqual([C, B]);
   });
 
-  it('spreads the calls: 150 wallets take at most 10 calls per run', async () => {
+  it('spreads the calls: 150 wallets take at most 25 calls per run', async () => {
     for (let i = 0; i < 150; i++) await seedSampled(db, nowSec());
     later(2 * HOUR);
     const pulse = make();
@@ -265,8 +268,8 @@ describe('reading the sample', () => {
       perRun.push(cg.calls.length - before);
       later(5 * MIN);
     }
-    expect(Math.max(...perRun)).toBe(10);
-    expect(perRun.slice(0, 15).reduce((a, b) => a + b)).toBe(150);
+    expect(Math.max(...perRun)).toBe(25);
+    expect(perRun.slice(0, 6).reduce((a, b) => a + b)).toBe(150);
   });
 
   it('drops a wallet that starts to trade like a bot', async () => {

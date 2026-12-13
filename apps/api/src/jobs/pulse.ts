@@ -29,7 +29,8 @@ const MINUTE = 60;
 export const PULSE_EVERY_MS = 5 * MINUTE * 1000;
 
 export const SAMPLE_SIZE = 150;
-const READ_EVERY = 120 * MINUTE;
+/** Often enough that the last hour is mostly read, and well inside the plan's credits. */
+const READ_EVERY = 45 * MINUTE;
 /** Runs start on a 5 minute timer, so allow for a little drift. */
 const DRIFT = MINUTE;
 /**
@@ -50,8 +51,9 @@ const RETRY_AFTER = 30 * MINUTE;
 const MAX_EMPTY_PICKS = 3;
 
 /**
- * CoinGecko credits. With 150 wallets read every 2 hours, reading takes 1,800 a day. Finding a wallet takes
- * about 7, so the first fill takes about 1,100 and replacements up to 200 a day. Together about 60,000 a month.
+ * CoinGecko credits. With 150 wallets read every 45 minutes, reading takes 4,800 a day. Finding a wallet takes
+ * about 7, so the first fill takes about 1,100 and replacements up to 200 a day. Together about 150,000 a month,
+ * under a third of the Analyst plan's 500,000.
  */
 const BUDGETS: Record<'read' | 'sample', BudgetLimits> = {
   read: { max: SAMPLE_SIZE * 2, perDay: (SAMPLE_SIZE * 24 * 60 * MINUTE) / READ_EVERY },

@@ -282,7 +282,7 @@ export function buildSampleView({ wallets, buys, readAt }: Sample, asOf: number,
     holders,
     asOf,
   );
-  // Each wallet is read only every 2 hours, so the latest half hour always looks quiet: no trend for 1 h.
+  // Each wallet is read only every 45 minutes, so the latest part of an hour always looks quieter: no trend for 1 h.
   return { size: wallets.length, readAt, hot: { ...hot, '1h': hot['1h'].map((t) => ({ ...t, trend: null })) } };
 }
 

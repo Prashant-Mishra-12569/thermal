@@ -88,7 +88,7 @@ CoinGecko is the engine. Without it there is no heat, no safety check and no pri
 
 | Endpoint | What it powers | Where in code |
 |---|---|---|
-| `/onchain/networks/solana/wallets/{address}/trades` | **The heat:** what each verified wallet bought. Also the "Verified wallet" check at sign-in, and **"What Seeker owners are buying":** 150 random Genesis Token holders, found on chain and read every 2 hours | [ingest.ts](apps/api/src/jobs/ingest.ts), [pulse.ts](apps/api/src/jobs/pulse.ts), [tier.ts](apps/api/src/services/tier.ts), [buys.ts](packages/shared/src/buys.ts) |
+| `/onchain/networks/solana/wallets/{address}/trades` | **The heat:** what each verified wallet bought. Also the "Verified wallet" check at sign-in, and **"What Seeker owners are buying":** 150 random Genesis Token holders, found on chain and read every 45 minutes | [ingest.ts](apps/api/src/jobs/ingest.ts), [pulse.ts](apps/api/src/jobs/pulse.ts), [tier.ts](apps/api/src/services/tier.ts), [buys.ts](packages/shared/src/buys.ts) |
 | `/onchain/wallets/{address}/balances` | **"Still holding":** what buyers have left, compared with what they bought. And **My coins** | [holdings.ts](apps/api/src/jobs/holdings.ts), [coins.ts](apps/api/src/services/coins.ts) |
 | `/onchain/wallets/{address}/pnl` | What you paid for a coin, next to what the crowd paid | [coins.ts](apps/api/src/services/coins.ts) |
 | `/onchain/search/pools` | Ask: every coin that uses a name | [ask.ts](apps/api/src/services/ask.ts) |
@@ -258,7 +258,7 @@ flowchart TB
   subgraph api ["Thermal API, Hono on Node, Railway"]
     R["Routes<br/>zod, rate limits, JWT"]
     SV["Heat, safety, swap, rooms"]
-    J["Jobs<br/>trades every 5 min<br/>sample every 2 h<br/>balances every 30 min"]
+    J["Jobs<br/>trades every 5 min<br/>sample every 45 min<br/>balances every 30 min"]
     DB[("Postgres")]
     R --> SV --> DB
     J --> DB
