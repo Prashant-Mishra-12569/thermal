@@ -18,7 +18,7 @@ const CHOICES = [
 ] as const
 
 const SMALL = 156
-const WIDEST = 340
+const WIDEST = 372
 
 /** Every widget as it would look right now, to choose one from. */
 export default function Widgets() {
@@ -35,12 +35,14 @@ export default function Widgets() {
       {refused ? <Banner message={copy.widgets.byHand} /> : null}
       {CHOICES.map(({ name, words, small }) => (
         <View key={name} style={styles.choice}>
-          <Preview height={SMALL} name={name} width={small ? SMALL : wide} />
-          <View style={styles.words}>
-            <Text accessibilityRole="header" style={styles.name}>
-              {words.name}
-            </Text>
-            <Text style={styles.body}>{words.body}</Text>
+          <View style={small ? styles.beside : styles.under}>
+            <Preview height={SMALL} name={name} width={small ? SMALL : wide} />
+            <View style={styles.words}>
+              <Text accessibilityRole="header" style={styles.name}>
+                {words.name}
+              </Text>
+              <Text style={styles.body}>{words.body}</Text>
+            </View>
           </View>
           {onHome[name] ? <Text style={styles.added}>{copy.widgets.added}</Text> : null}
           <Button
@@ -83,7 +85,9 @@ const styles = StyleSheet.create({
   lead: { ...typography.lead, color: colors.ink2 },
   choice: { gap: spacing.md, paddingVertical: spacing.lg },
   shadow: { alignSelf: 'flex-start', borderRadius: 26, boxShadow: '0px 10px 28px rgba(21, 18, 15, 0.14)' },
-  words: { gap: spacing.xs },
+  beside: { alignItems: 'center', flexDirection: 'row', gap: spacing.lg },
+  under: { gap: spacing.md },
+  words: { flexShrink: 1, gap: spacing.xs },
   name: { ...typography.heading, color: colors.ink, fontSize: 26, lineHeight: 30 },
   body: { ...typography.body, color: colors.ink2 },
   added: { ...typography.caption, color: colors.ink },

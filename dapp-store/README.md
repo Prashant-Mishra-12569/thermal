@@ -24,7 +24,7 @@ Tap a token and see it as one hexagon. Problem sides run hot and break away: can
 
 Like what you see? Hold the button to buy with SOL, USDC or SKR through Jupiter, and approve it in your own wallet. Thermal never holds your money or your keys.
 
-At an event? Scan a QR code or tap a sticker to join its room and see what the people there are buying. At home, a widget shows the three hottest tokens around you, and an alert tells you when three or more people nearby buy the same one.
+At an event? Scan a QR code or tap a sticker to join its room and see what the people there are buying. At home, pick one of three widgets: the hottest coin, heat near you, or the people who come and go, and an alert tells you when three or more people nearby buy the same one.
 
 Your spot stays yours. Your phone only shares a hexagon about 5 km² wide, never your position. Groups smaller than three are never shown. Ghost mode takes you off the map at once.
 
@@ -32,7 +32,7 @@ Not financial advice.
 
 ## What's new
 
-Ask the Seekers: share any post or link to Thermal and see whether real people bought the coin. My coins: what the crowd does with the coins you own, with an alert and a widget.
+Ask the Seekers: share any post or link to Thermal and see whether real people bought the coin. My coins: what the crowd does with the coins you own, with an alert when people leave. Three new widgets: choose the one you like, with a live preview.
 
 ## Assets
 

@@ -12,7 +12,7 @@ With a CoinGecko safety check in plain words, and a buy you sign in your own wal
 <p align="center">
 <a href="https://github.com/Prashant-Mishra-12569/thermal/actions/workflows/ci.yml"><img src="https://github.com/Prashant-Mishra-12569/thermal/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://github.com/Prashant-Mishra-12569/thermal/releases/latest"><img src="https://img.shields.io/github/v/release/Prashant-Mishra-12569/thermal?color=ff6a3d" alt="release"></a>
-<img src="https://img.shields.io/badge/tests-782-1f9d6b" alt="782 tests">
+<img src="https://img.shields.io/badge/tests-790-1f9d6b" alt="790 tests">
 <img src="https://img.shields.io/badge/Android-7%2B-15120f" alt="Android 7 or newer">
 <img src="https://img.shields.io/badge/Solana-mainnet-e8336b" alt="Solana mainnet">
 <img src="https://img.shields.io/badge/license-MIT-6b645c" alt="MIT">
@@ -20,16 +20,24 @@ With a CoinGecko safety check in plain words, and a buy you sign in your own wal
 
 <table>
 <tr>
-<td><img src="docs/screenshots/home-dark.webp" alt="Home screen with the Thermal widget: three glowing hexagons, sized by the number of buyers"></td>
-<td><img src="docs/screenshots/list-full.webp" alt="What Seeker owners are buying, with buyers and how many still hold"></td>
+<td><img src="docs/screenshots/crowd.webp" alt="SKR: 39 of 150 Seeker owners bought it this week, 31 still have it. One hexagon for each owner asked"></td>
+<td><img src="docs/screenshots/copies.webp" alt="Three coins are called SKR. The one real people bought is on top"></td>
+<td><img src="docs/screenshots/coins.webp" alt="My coins: Seeker owners are leaving ZEC and coming in to SKR and JUP"></td>
 <td><img src="docs/screenshots/token.webp" alt="JUP as a hexagon: five sides are solid, the Owners side breaks away"></td>
 <td><img src="docs/screenshots/buy.webp" alt="Buying 10 dollars of JUP with SOL through Jupiter"></td>
+</tr>
+<tr align="center"><td>Ask: who bought it, who kept it</td><td>The real one among its copies</td><td>Who is leaving</td><td>Safety at a glance</td><td>Buy</td></tr>
+<tr>
+<td><img src="docs/screenshots/map.webp" alt="The map, with a search field and the list of what Seeker owners are buying"></td>
+<td><img src="docs/screenshots/widget-hottest.webp" alt="Home screen with the small widget: SKR, 9 of 150 Seeker owners bought it today"></td>
+<td><img src="docs/screenshots/widget-heat.webp" alt="Home screen with the wide widget: SKR and JUP as glowing hexagons"></td>
+<td><img src="docs/screenshots/widget-coins.webp" alt="Home screen with the widget of people coming and going, one hexagon for each"></td>
 <td><img src="docs/screenshots/room.webp" alt="An event room as a ticket with a QR code"></td>
 </tr>
-<tr align="center"><td>Widget</td><td>Who buys, who holds</td><td>Safety at a glance</td><td>Buy</td><td>Event rooms</td></tr>
+<tr align="center"><td>Map</td><td>Widget: hottest coin</td><td>Widget: heat near you</td><td>Widget: coming and going</td><td>Event rooms</td></tr>
 </table>
 
-Every number in these pictures is live data from 12 December 2026. Nothing in Thermal is mocked.
+Every number in these pictures is live data from 12 and 13 December 2026. Nothing in Thermal is mocked.
 
 ## Contents
 
@@ -39,13 +47,13 @@ Every number in these pictures is live data from 12 December 2026. Nothing in Th
 
 Crypto feeds show what people *say*. Thermal shows what verified people around you actually *buy*, and how many of them still hold it.
 
-- **Ask the Seekers.** Someone pushes a coin on X or Telegram. Tap Share, pick Thermal, and see "36 of 150 Seeker owners bought it, 33 still have it", one hexagon for each person asked. Other checkers ask whether a coin is a scam. Thermal asks whether real people, verified by their Genesis Token, put money in and kept it.
+- **Ask the Seekers.** Someone pushes a coin on X or Telegram. Tap Share, pick Thermal, and see "39 of 150 Seeker owners bought it, 31 still have it", one hexagon for each person asked. Other checkers ask whether a coin is a scam. Thermal asks whether real people, verified by their Genesis Token, put money in and kept it.
 - **My coins.** Everyone shouts when to buy. Thermal tells you when real people leave: your own coins next to what the crowd does with them, what they paid compared with you, and an alert when more of them sell than buy.
 - **A map of real buying.** Each glowing hexagon is a group of at least three verified people nearby. Warmer and taller means more of them bought something recently.
 - **A safety check you can see.** Every token is one hexagon with six sides. Sound sides stay solid. Problem sides run hot and break away, so trouble is visible before you read anything.
 - **Buy in one hold.** Pay with SOL, USDC or SKR, hold the button, approve in your own wallet. At most $100 at a time.
 - **Event rooms.** Scan a QR code, open a link or tap an NFC sticker, and see only what the people in that room are buying.
-- **On your home screen.** Two widgets, drawn as small thermal pictures. One shows the hottest tokens, as large as their number of buyers. The other shows your own coins, and a coin people are leaving turns to ash. An alert tells you when three or more people near you buy the same thing.
+- **On your home screen.** Three widgets to choose from, each shown live before you add it. One large number for the hottest coin. A thermal picture of the top three. And the people who come and go, one hexagon for each person: sold to the left, bought to the right. An alert tells you when three or more people near you buy the same thing.
 
 ## Try it in two minutes
 
@@ -56,7 +64,7 @@ No Seeker and no funds needed. This path was tested from a clean install on an A
 3. Open **All Seekers**. While Thermal is young, this list shows the public trades of 150 randomly sampled Seeker owners, live from CoinGecko and labelled as a sample.
 4. Tap **Ask about a coin** and paste any link, or type `SKR`: three coins use that name, and the one real people bought is on top. Outside the app, use **Share** on a post, or select text and choose **Ask the Seekers**.
 5. Tap a token and read its hexagon, then **Buy** for a live Jupiter quote. An empty wallet is told exactly what is missing.
-6. Tap **+ Room** and start one. Add the widgets and turn on alerts in Settings.
+6. Tap **+ Room** and start one. In Settings, turn on alerts and open **Home screen widgets** to pick one.
 
 No Android at hand? The [website](https://getthermal.pages.dev) runs the same live list, the same question box and the same safety check.
 
@@ -68,7 +76,7 @@ No Android at hand? The [website](https://getthermal.pages.dev) runs the same li
 | A wallet, through Seeker Connect and Mobile Wallet Adapter | Sign in with one approval, and sign every buy yourself |
 | A Seeker Genesis Token | Proof that a real Seeker owner is behind a wallet |
 | The share menu and the menu of selected text | Ask about a coin from inside X, Telegram, Chrome or any other app |
-| A home screen | Two widgets, in light and dark: hot near you, and my coins |
+| A home screen | Three widgets, in light and dark: the hottest coin, heat near you, and my coins. Drawn on the phone from a few hundred small shapes ([glance](apps/mobile/src/glance)) |
 | Background work and notifications | The phone itself looks around every 15 minutes and raises the alert. There is no push token, and no server that knows who wants alerts |
 | Camera | Scans the QR code of an event room |
 | NFC | Tap a sticker that holds a room link. Android opens Thermal in the room, without any extra permission |
@@ -142,8 +150,8 @@ flowchart TB
 - **`kind` is the pool's view, not the wallet's.** The same swap direction shows up as both "buy" and "sell", and one swap can be several rows. Thermal adds up what went in and out of the wallet per transaction instead. On 1,440 real transactions the simple filter counted 10 buys that were not buys and missed 10 that were, against 401 correct ones.
 - **"Top 10 wallets" are mostly not wallets.** We looked up the ten largest accounts of 217 Solana tokens on chain. A plain 60% rule called 38 of 60 established tokens risky. Much of that supply sits in staking programs, locks and shared vaults, so Thermal judges ordinary wallets and names the rest separately.
 - **"Can you sell it?" needs a real answer.** The honeypot field was unknown for 212 of those 217 tokens, so Thermal also reads what the token's own settings allow and asks Jupiter what selling $10 would bring in right now.
-- **Volume does not tell a coin from its copies.** Search for `SKR` and a copy comes first, with more trading and $19.8 million of made-up liquidity. 36 of our 150 Seeker owners bought the real one, and none of the copies. People are harder to fake than numbers, so they decide the order.
-- **An empty wallet is not a sale.** Comparing balances alone called 22 of 36 SKR buyers sellers. Most had moved their coins to stake them. Thermal now counts a sale only when CoinGecko shows one.
+- **Volume does not tell a coin from its copies.** Search for `SKR` and a copy comes first, with more trading and $19.8 million of made-up liquidity. 39 of our 150 Seeker owners bought the real one this week, and hardly anyone a copy. People are harder to fake than numbers, so they decide the order.
+- **An empty wallet is not a sale.** Comparing balances alone called 22 of 36 SKR buyers sellers. Most had moved their coins to stake them. Thermal now counts a sale only when CoinGecko shows one, and finds that 31 of 39 still have it.
 - **Many "buys" are parked money.** Seeker owners move in and out of new dollar tokens and staked SOL all week. New ones appear faster than any list, so Thermal recognises them by their price: a dollar that hardly moves, or a name ending in SOL worth a little more than SOL ([mints.ts](packages/shared/src/mints.ts)).
 
 ### The safety check
@@ -273,8 +281,8 @@ The app holds no keys. Its only setting is the API address.
 
 | Part | What | Size |
 |---|---|---|
-| [apps/mobile](apps/mobile) | The Android app. Native, from the official Solana Mobile template | 356 tests |
-| [apps/api](apps/api) | The server. No framework beyond Hono, plain SQL migrations | 321 tests |
+| [apps/mobile](apps/mobile) | The Android app. Native, from the official Solana Mobile template | 362 tests |
+| [apps/api](apps/api) | The server. No framework beyond Hono, plain SQL migrations | 323 tests |
 | [packages/shared](packages/shared) | Pure logic used by both: heat, k-anonymity, safety rules, net buys and sells, clues in a text | 105 tests |
 | [apps/site](apps/site) | The website. No build step, no tracker, strict content policy | |
 
@@ -308,7 +316,7 @@ Things that cost us time, so they do not have to cost you yours:
 - **Android blocks the network until your app is back in front.** A wallet call resolves about 0.1 s too early, so the next request fails, and only in release builds. [foreground.ts](apps/mobile/src/wallet/foreground.ts) waits first.
 - **One wallet opening instead of two.** The sign-in request is issued without an address, the wallet fills in the account, and the server binds the two.
 - **MapLibre animates one height per layer.** The hexagons rise in short-lived layers that hand over to three permanent ones: [heat-layers.tsx](apps/mobile/src/map/heat-layers.tsx).
-- **A widget is not React Native.** It is drawn as one SVG whose hexagons are placed by a small layout function with its own tests, from 180 × 110 dp to 420 × 260 dp: [field.ts](apps/mobile/src/glance/field.ts).
+- **A widget is not React Native.** Each one is drawn as one SVG whose hexagons are placed by a small layout function with its own tests, up to 420 × 260 dp: [field.ts](apps/mobile/src/glance/field.ts), [ember.ts](apps/mobile/src/glance/ember.ts), [flow.ts](apps/mobile/src/glance/flow.ts). The screen that offers them runs the same code, so a preview never lies.
 - **Sharing to the app without a library.** Ten lines in the activity turn shared or selected text into a link to the Ask screen, so it works the same whether the app was open or not: [with-share.js](apps/mobile/plugins/with-share.js).
 - **The server opens strangers' links without trusting them.** Only five fixed sites, addresses rebuilt from checked parts, no redirects followed, answers cut off. Tests throw metadata addresses, look-alike domains and path tricks at it: [ask.ts](apps/api/src/services/ask.ts).
 - **Rate limits do not believe `X-Forwarded-For`.** Anyone can send that header. We tried it on our own live server.
@@ -390,12 +398,12 @@ EXPO_PUBLIC_API_URL=https://thermal-api-production-898c0ea1.up.railway.app
 
 ## Tests
 
-782 automated tests run on every push, together with type checks and a scan for leaked secrets.
+790 automated tests run on every push, together with type checks and a scan for leaked secrets.
 
 ```bash
 cd packages/shared && npm install && npm test   # 105: heat, k-anonymity, safety rules, net buys, clues
-cd apps/api && npm test                         # 321: every route against a real Postgres (PGlite)
-cd apps/mobile && npm test                      # 356: screens, wallet and buy flows, asking, map, widgets, alerts
+cd apps/api && npm test                         # 323: every route against a real Postgres (PGlite)
+cd apps/mobile && npm test                      # 362: screens, wallet and buy flows, asking, map, widgets, alerts
 ```
 
 On Windows, start the tests from a path with a capital drive letter (`C:\`), or Vitest loads itself twice.

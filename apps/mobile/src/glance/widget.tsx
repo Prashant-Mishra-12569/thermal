@@ -131,7 +131,8 @@ export function HottestWidget({ glance, width, height }: GlanceWidgetProps) {
   const change = top?.change24h == null ? '' : formatPct(top.change24h, { signed: true })
   const large = !top ? '' : top.buyers === null ? change : `${top.buyers}`
   const low = height < 130
-  const number = Math.round(Math.min(height * (low ? 0.4 : 0.56), (width * 0.95) / Math.max(1.6, large.length * 0.5)))
+  const pad = low ? 11 : 15
+  const number = Math.round(Math.min(height * (low ? 0.36 : 0.5), (width * 0.95) / Math.max(1.6, large.length * 0.5)))
   return (
     <OverlapWidget
       accessibilityLabel={top ? `${top.symbol}, ${large} ${glance!.who}` : copy.widget.hottest}
@@ -140,53 +141,53 @@ export function HottestWidget({ glance, width, height }: GlanceWidgetProps) {
       style={{ backgroundColor: colors.heat3, borderRadius: CORNER, height: 'match_parent', width: 'match_parent' }}
     >
       <SvgWidget style={{ height, width }} svg={drawEmber(width, height, top?.buyers ?? null, people)} />
+      {/* Three layers, so a tall font can never push the source of the numbers out of the widget. */}
+      <FlexWidget style={{ flexDirection: 'row', justifyContent: 'space-between', padding: pad, width }}>
+        <TextWidget
+          allowFontScaling={false}
+          maxLines={1}
+          style={{ color: colors.ink, fontFamily: BOLD, fontSize: low ? 15 : 18 }}
+          text={top?.symbol ?? copy.widget.hottest}
+          truncate="END"
+        />
+        <TextWidget
+          allowFontScaling={false}
+          maxLines={1}
+          style={{ color: colors.ink, fontFamily: SANS, fontSize: low ? 10 : 12, marginTop: 3 }}
+          text={top?.buyers == null ? '' : change}
+        />
+      </FlexWidget>
       <FlexWidget
         style={{
           flexDirection: 'column',
           height,
-          justifyContent: 'space-between',
-          paddingBottom: low ? 9 : 13,
-          paddingHorizontal: low ? 12 : 16,
-          paddingTop: low ? 9 : 13,
+          justifyContent: 'center',
+          paddingBottom: low ? 10 : 14,
+          paddingLeft: pad,
           width,
         }}
       >
-        <FlexWidget style={{ flexDirection: 'row', justifyContent: 'space-between', width: 'match_parent' }}>
-          <TextWidget
-            allowFontScaling={false}
-            maxLines={1}
-            style={{ color: colors.ink, fontFamily: BOLD, fontSize: 18 }}
-            text={top?.symbol ?? copy.widget.hottest}
-            truncate="END"
-          />
-          <TextWidget
-            allowFontScaling={false}
-            maxLines={1}
-            style={{ color: colors.ink, fontFamily: SANS, fontSize: 12, marginTop: 3 }}
-            text={top?.buyers == null ? '' : change}
-          />
-        </FlexWidget>
         <TextWidget
           allowFontScaling={false}
           maxLines={1}
-          style={{ color: colors.ink, fontFamily: SERIF, fontSize: number, marginVertical: -Math.round(number * 0.22) }}
+          style={{ color: colors.ink, fontFamily: SERIF, fontSize: number }}
           text={large}
         />
-        <FlexWidget style={{ flexDirection: 'column', width: 'match_parent' }}>
-          <TextWidget
-            allowFontScaling={false}
-            maxLines={2}
-            style={{ color: colors.ink, fontFamily: BOLD, fontSize: low ? 9 : 12 }}
-            text={glance?.who ?? ''}
-            truncate="END"
-          />
-          <TextWidget
-            allowFontScaling={false}
-            maxLines={1}
-            style={{ color: colors.ink, fontFamily: SANS, fontSize: low ? 8 : 9, marginTop: low ? 0 : 2 }}
-            text={[copy.widget.source, low ? '' : clock(glance)].filter(Boolean).join(' · ')}
-          />
-        </FlexWidget>
+      </FlexWidget>
+      <FlexWidget style={{ flexDirection: 'column', height, justifyContent: 'flex-end', padding: pad, width }}>
+        <TextWidget
+          allowFontScaling={false}
+          maxLines={2}
+          style={{ color: colors.ink, fontFamily: BOLD, fontSize: low ? 9 : 12 }}
+          text={glance?.who ?? ''}
+          truncate="END"
+        />
+        <TextWidget
+          allowFontScaling={false}
+          maxLines={1}
+          style={{ color: colors.ink, fontFamily: SANS, fontSize: low ? 8 : 9, marginTop: low ? 0 : 2 }}
+          text={[copy.widget.source, low ? '' : clock(glance)].filter(Boolean).join(' · ')}
+        />
       </FlexWidget>
     </OverlapWidget>
   )
@@ -267,9 +268,9 @@ function FlowLine(props: { row: GlanceRow; look: Look; width: number } & FlowRow
         />
       </FlexWidget>
       {narrow ? null : <FlexWidget style={{ height: 1, width: Math.max(0, Math.round(from - COUNT - start)) }} />}
-      {narrow ? null : <Count align="right" color={quiet} number={left} word={gone} words={quiet} />}
+      {narrow ? null : <Count align="right" low={height < 56} color={quiet} number={left} word={gone} words={quiet} />}
       <FlexWidget style={{ height: 1, width: Math.round(to - (narrow ? start : Math.max(from, COUNT + start))) }} />
-      <Count align="left" color={words} number={came} word={here} words={quiet} />
+      <Count align="left" low={height < 56} color={words} number={came} word={here} words={quiet} />
     </FlexWidget>
   )
 }
@@ -278,11 +279,12 @@ function Count(props: {
   number: number | null
   word: string
   align: 'left' | 'right'
+  low: boolean
   color: (typeof LOOKS)[Look]['words' | 'quiet']
   words: (typeof LOOKS)[Look]['quiet']
 }) {
   'use no memo'
-  const { number, word, align, color, words } = props
+  const { number, word, align, color, words, low } = props
   return (
     <FlexWidget
       style={{ alignItems: align === 'left' ? 'flex-start' : 'flex-end', flexDirection: 'column', width: COUNT }}
@@ -290,13 +292,13 @@ function Count(props: {
       <TextWidget
         allowFontScaling={false}
         maxLines={1}
-        style={{ color, fontFamily: SERIF, fontSize: 27 }}
+        style={{ color, fontFamily: SERIF, fontSize: low ? 20 : 27 }}
         text={number ? `${number}` : ''}
       />
       <TextWidget
         allowFontScaling={false}
         maxLines={1}
-        style={{ color: words, fontFamily: SANS, fontSize: 9, marginTop: -5 }}
+        style={{ color: words, fontFamily: SANS, fontSize: 9, marginTop: low ? -6 : -5 }}
         text={number ? word : ''}
       />
     </FlexWidget>
