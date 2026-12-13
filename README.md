@@ -234,14 +234,15 @@ sequenceDiagram
   S->>S: Price it a second time, enforce $100, remember the exact message
   S-->>A: Quote, refreshed every 15 s
   U->>A: Hold the button
-  A->>W: Sign this transaction
+  A->>W: Sign and send this transaction
   U->>W: Approve
-  W-->>A: Signed
-  A->>S: Send
-  S->>S: Same message? Signed by this wallet? Never sent before?
-  S->>J: Execute once
-  J-->>A: Done, or failed, or "we are not sure yet"
+  W-->>A: Sent, here is its id
+  A->>S: How did it go?
+  S->>S: Watch the chain, never send anything
+  S-->>A: Done, or failed, or "we are not sure yet"
 ```
+
+You are the only signer, so your wallet sends the buy itself. Wallets such as Phantom add their own safety checks to it first, and that is fine: Thermal's server never holds funds and never sends anything for you. If a route needs a second signer, the app falls back to signing only, and the server checks that the message is exactly the one it issued before it sends it once.
 
 An unclear result is never shown as "nothing happened". The app keeps it, links to the explorer and stops you from buying twice by accident.
 
@@ -340,7 +341,7 @@ Base URL: `https://thermal-api-production-898c0ea1.up.railway.app/v1`. Errors ar
 | `POST /presence` | yes | Check in with one hexagon, at most every 2 minutes |
 | `GET`, `PATCH`, `DELETE /me` | yes | Profile, ghost mode, delete everything |
 | `POST /rooms`, `GET /rooms/{code}`, `POST /rooms/{code}/join`, `POST /rooms/{id}/leave` | yes | Event rooms |
-| `GET /wallet/balances`, `POST /swap/order`, `POST /swap/execute` | yes | Buying |
+| `GET /wallet/balances`, `POST /swap/order`, `POST /swap/execute`, `POST /swap/sent` | yes | Buying |
 
 ```bash
 curl "https://thermal-api-production-898c0ea1.up.railway.app/v1/heat?scope=all&window=7d"

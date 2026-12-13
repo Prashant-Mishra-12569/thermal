@@ -7,7 +7,7 @@ import { ApiError } from '@/src/api/errors'
 import type { ExecuteResult, Order, OrderRequest, PayToken } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
 import type { UnsureBuy } from '@/src/state/app-store'
-import { WalletError, type SigningWallet } from '@/src/wallet/types'
+import { WalletError, type SigningWallet, type WalletErrorCode } from '@/src/wallet/types'
 
 export const PAY_MINTS: Record<PayToken, string> = { SOL: WSOL_MINT, USDC: USDC_MINT, SKR: SKR_MINT }
 
@@ -83,8 +83,8 @@ export interface BuyRequest {
 }
 
 export interface BuyerDeps {
-  wallet: Pick<SigningWallet, 'signTransaction'>
-  api: { swap: Pick<ApiClient['swap'], 'execute'> }
+  wallet: Pick<SigningWallet, 'signTransaction' | 'signAndSendTransaction'>
+  api: { swap: Pick<ApiClient['swap'], 'execute' | 'sent'> }
   /** Resolves true once our app is in front again, false if the user went elsewhere. */
   waitForForeground: () => Promise<boolean>
   /** Remembers a buy that was sent but not confirmed, also after the app was closed. */
@@ -102,6 +102,18 @@ const NEVER_SENT = new Set(['BAD_TRANSACTION', 'TRANSACTION_CHANGED', 'BAD_SIGNA
 /** These only turn down one request. They prove nothing when an earlier one may have arrived. */
 const TURNED_DOWN = new Set(['NOT_CONFIGURED', 'UNAUTHORIZED', 'RATE_LIMITED', 'VALIDATION_ERROR'])
 // Every other error after signing could hide a real buy.
+
+/** The wallet stopped before it could send anything. Any other wallet error may come after it sent the buy. */
+const WALLET_SENT_NOTHING = new Set<WalletErrorCode>([
+  'cancelled',
+  'not-authorized',
+  'wrong-account',
+  'no-wallet',
+  'unsupported',
+  'no-response',
+])
+/** How often to ask how a buy the wallet sent went. The server watches the chain for a while each time. */
+const ASK_SENT_TIMES = 3
 
 const lostConnection = (error: unknown) =>
   error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT' || error.status >= 500)
@@ -130,7 +142,9 @@ export function createBuyer({ wallet, api, waitForForeground, unsure, now = () =
       running = true
       used.add(order.requestId)
       try {
-        return await signAndSend(request, order.requestId, order.transaction)
+        return order.send === 'wallet'
+          ? await walletSends(request, order.requestId, order.transaction)
+          : await signAndSend(request, order.requestId, order.transaction)
       } finally {
         running = false
       }
@@ -182,15 +196,68 @@ export function createBuyer({ wallet, api, waitForForeground, unsure, now = () =
     return { status: 'unknown', signature }
   }
 
+  /**
+   * The user is the only signer, so the wallet signs and sends the buy itself. It may add its own safety steps,
+   * as Phantom does, and the server never sees or sends the transaction. It only watches the chain for us.
+   */
+  async function walletSends(
+    { pick, symbol, address, onStep }: BuyRequest,
+    requestId: string,
+    transaction: string,
+  ): Promise<BuyResult> {
+    // The wallet may send it the moment the user agrees, so it is remembered before the wallet opens.
+    const record: UnsureBuy = { address, mint: pick.outputMint, symbol, usd: pick.usd, signature: null, at: now() }
+    unsure.set(record)
+    let signature: string
+    try {
+      onStep?.('signing')
+      signature = await wallet.signAndSendTransaction(address, fromBase64(transaction))
+    } catch (error) {
+      if (error instanceof WalletError && WALLET_SENT_NOTHING.has(error.code)) {
+        unsure.set(null)
+        return notSigned(error)
+      }
+      unsure.set({ ...record, at: now() })
+      return { status: 'unknown', signature: null }
+    }
+    unsure.set({ ...record, signature, at: now() })
+    // The wallet answers a moment before we are back in front, and Android blocks the network until then.
+    if (!(await waitForForeground())) return { status: 'unknown', signature }
+
+    onStep?.('sending')
+    for (let asked = 1; ; asked++) {
+      const answer = await ask(() => api.swap.sent({ requestId, signature }), new Set())
+      if (answer instanceof ApiError || answer === null) return { status: 'unknown', signature }
+      if (answer.status === 'success') {
+        unsure.set(null)
+        return { status: 'success', signature, outAmount: answer.outAmount }
+      }
+      if (answer.status === 'failed') {
+        unsure.set(null)
+        return { status: 'failed', signature, message: answer.problem?.message ?? copy.buy.failed }
+      }
+      if (asked >= ASK_SENT_TIMES) return { status: 'unknown', signature }
+      if (!(await waitForForeground())) return { status: 'unknown', signature }
+    }
+  }
+
   /** The server's answer, its refusal when it surely sent nothing, or null when we can't tell. */
-  async function send(body: Parameters<ApiClient['swap']['execute']>[0]): Promise<ExecuteResult | ApiError | null> {
+  function send(body: Parameters<ApiClient['swap']['execute']>[0]): Promise<ExecuteResult | ApiError | null> {
+    return ask(() => api.swap.execute(body), NEVER_SENT)
+  }
+
+  /** The answer, an error in `final` or one that turned the first try down, or null when we can't tell. */
+  async function ask(
+    call: () => Promise<ExecuteResult>,
+    final: ReadonlySet<string>,
+  ): Promise<ExecuteResult | ApiError | null> {
     const started = now()
     for (let tries = 0; ; tries++) {
       try {
-        return await api.swap.execute(body)
+        return await call()
       } catch (error) {
         if (error instanceof ApiError) {
-          if (NEVER_SENT.has(error.code) || (tries === 0 && TURNED_DOWN.has(error.code))) return error
+          if (final.has(error.code) || (tries === 0 && TURNED_DOWN.has(error.code))) return error
         }
         const delay = RETRY_DELAYS_MS[tries]
         if (!lostConnection(error) || delay === undefined || now() - started >= GIVE_UP_AFTER_MS) return null

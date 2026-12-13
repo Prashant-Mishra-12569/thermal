@@ -42,6 +42,7 @@ export interface AppDeps extends Partial<AuthDeps> {
     jupiter: JupiterService;
     /** How long POST /v1/swap/execute waits before it answers "unknown". */
     answerWithinMs?: number;
+    watchEveryMs?: number;
   };
   /** For the few pages outside CoinGecko that a question can lead to. */
   fetch?: typeof fetch;

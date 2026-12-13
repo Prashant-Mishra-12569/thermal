@@ -34,6 +34,10 @@ const MAX_TTL_SEC = 120;
 const KEEP_MS = 15 * 60_000;
 const MAX_ORDERS = 10_000;
 const ANSWER_WITHIN_MS = 30_000;
+/** How often to look on chain for a buy that the wallet sent itself. */
+const WATCH_EVERY_MS = 2_000;
+/** Market makers sign after the user, so their orders can only be sent through Jupiter, and wallets may not change them. */
+const EXCLUDED_ROUTERS = ['jupiterz'];
 const MESSAGES = {
   NOT_ENOUGH_SOL_FOR_FEES: 'You need a little more SOL to pay the network fee.',
   CANNOT_BUILD: "We couldn't prepare this buy right now. Please try again.",
@@ -63,8 +67,15 @@ export interface OrderResult {
   feeUsd: number | null;
   /** Unix seconds. */
   expiresAt: number | null;
+  /**
+   * Who sends it. `wallet`: the user is the only signer, so their wallet signs and sends it itself, and may add
+   * its own safety steps. `server`: someone else signs too, so it comes back to us signed and goes to Jupiter.
+   */
+  send: SendBy | null;
   problem: Problem | null;
 }
+
+export type SendBy = 'wallet' | 'server';
 
 export interface ExecuteResult {
   status: 'success' | 'failed' | 'unknown';
@@ -78,7 +89,8 @@ interface StoredOrder {
   expiresAt: number;
   lastValidBlockHeight: bigint | null;
   outDecimals: number;
-  /** Set once, right before the order is sent. */
+  send: SendBy;
+  /** Set once, right before the order is sent, or when the wallet says it sent it. */
   sent?: { result: Promise<SendResult>; signature: string | null };
   reported?: boolean;
 }
@@ -86,6 +98,8 @@ interface StoredOrder {
 export interface SwapService {
   order(wallet: string, request: { payWith: PayToken; outputMint: string; usd: number }): Promise<OrderResult>;
   execute(wallet: string, request: { requestId: string; signedTransaction: string }): Promise<ExecuteResult>;
+  /** The wallet sent this order itself. Sends nothing: only looks on chain for how it went. */
+  sent(wallet: string, request: { requestId: string; signature: string }): Promise<ExecuteResult>;
 }
 
 export interface SwapDeps {
@@ -98,6 +112,7 @@ export interface SwapDeps {
   /** Runs once after a successful buy, in the background. */
   onBuy?: (wallet: string) => Promise<void> | void;
   answerWithinMs?: number;
+  watchEveryMs?: number;
 }
 
 const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
@@ -126,7 +141,7 @@ function feeUsd(order: JupiterOrder, wallet: string, inUsd: number, solPrice: nu
 }
 
 export function createSwap(deps: SwapDeps): SwapService {
-  const { jupiter, chain, prices, logger, now, onBuy, answerWithinMs = ANSWER_WITHIN_MS } = deps;
+  const { jupiter, chain, prices, logger, now, onBuy, answerWithinMs = ANSWER_WITHIN_MS, watchEveryMs = WATCH_EVERY_MS } = deps;
   /** Keyed by wallet and request id, so an order of another wallet simply does not exist. */
   const orders = new TtlCache<StoredOrder>({ maxEntries: MAX_ORDERS, now });
   const keyOf = (wallet: string, requestId: string) => `${wallet}:${requestId}`;
@@ -184,7 +199,8 @@ export function createSwap(deps: SwapDeps): SwapService {
     const amount = usdToBaseUnits(usd, payPrice, pay.decimals);
     if (amount <= 0n) throw noPrice();
 
-    const quote = await jupiter.order({ inputMint: pay.mint, outputMint, amount, taker: wallet }).catch((err: unknown) => {
+    const request = { inputMint: pay.mint, outputMint, amount, taker: wallet, excludeRouters: EXCLUDED_ROUTERS };
+    const quote = await jupiter.order(request).catch((err: unknown) => {
       if (!(err instanceof JupiterError)) throw err;
       if (err.code === 'RATE_LIMITED') throw new ApiError(503, 'BUSY', 'Too many people are buying right now. Please try again in a moment.');
       if (err.code === 'REFUSED') throw new ApiError(422, 'NO_ROUTE', "We couldn't find a way to buy this token right now.");
@@ -209,8 +225,11 @@ export function createSwap(deps: SwapDeps): SwapService {
     }
 
     let expiresAt: number | null = null;
+    let send: SendBy | null = null;
     if (built) {
       const transaction = decodeIssued(built, wallet);
+      const signers = Object.keys(transaction.signatures);
+      send = signers.length === 1 && signers[0] === wallet ? 'wallet' : 'server';
       const makerExpiry = Number(quote.expireAt ?? Number.NaN);
       expiresAt = makerExpiry > 0 ? Math.min(Math.floor(makerExpiry), nowSec() + MAX_TTL_SEC) : nowSec() + ORDER_TTL_SEC;
       const key = keyOf(wallet, quote.requestId);
@@ -221,11 +240,12 @@ export function createSwap(deps: SwapDeps): SwapService {
         expiresAt,
         lastValidBlockHeight: toHeight(quote.lastValidBlockHeight),
         outDecimals: mint.decimals,
+        send,
       };
       orders.set(key, stored, KEEP_MS);
     }
     const why = built ? null : await explain(quote, wallet, payWith, amount);
-    logger.info('swap order', { payWith, router: quote.router, problem: why?.code ?? null });
+    logger.info('swap order', { payWith, router: quote.router, send, problem: why?.code ?? null });
 
     return {
       requestId: quote.requestId,
@@ -235,6 +255,7 @@ export function createSwap(deps: SwapDeps): SwapService {
       priceImpactPct: quote.priceImpact == null ? null : round(quote.priceImpact, 4),
       feeUsd: feeUsd(quote, wallet, inUsd, price.SOL),
       expiresAt,
+      send,
       problem: why,
     };
   }
@@ -296,6 +317,15 @@ export function createSwap(deps: SwapDeps): SwapService {
     return { ...result, status: 'unknown', problem: problem('STATUS_UNKNOWN') };
   }
 
+  /** Runs once per order. */
+  function afterBuy(wallet: string, o: StoredOrder) {
+    if (o.reported) return;
+    o.reported = true;
+    void Promise.resolve()
+      .then(() => onBuy?.(wallet))
+      .catch((err: unknown) => logger.error('after-buy step failed', { name: errorFields(err).name }));
+  }
+
   /** Waits for the one send, and asks the chain when Jupiter's answer does not settle it. */
   async function outcome(wallet: string, o: StoredOrder, sent: NonNullable<StoredOrder['sent']>): Promise<ExecuteResult> {
     const result = await sent.result;
@@ -310,12 +340,7 @@ export function createSwap(deps: SwapDeps): SwapService {
       return { status, signature, outAmount, problem: why };
     };
     const bought = (outAmount: string | null) => {
-      if (!o.reported) {
-        o.reported = true;
-        void Promise.resolve()
-          .then(() => onBuy?.(wallet))
-          .catch((err: unknown) => logger.error('after-buy step failed', { name: errorFields(err).name }));
-      }
+      afterBuy(wallet, o);
       return answer('success', null, outAmount);
     };
 
@@ -357,5 +382,38 @@ export function createSwap(deps: SwapDeps): SwapService {
     });
   }
 
-  return { order, execute };
+  /**
+   * The wallet signed and sent the order itself. Nothing is sent from here, so our Jupiter key is never used for
+   * it: this only watches the chain for a while. Asking again with the same signature is safe.
+   */
+  async function sent(wallet: string, { requestId, signature }: { requestId: string; signature: string }): Promise<ExecuteResult> {
+    const o = orders.get(keyOf(wallet, requestId));
+    if (!o) throw new ApiError(404, 'ORDER_NOT_FOUND', "We don't know this quote. Check your wallet to see if the buy went through.");
+    if (o.send !== 'wallet') throw new ApiError(409, 'NOT_WALLET_ORDER', 'This buy is sent by Thermal, not by your wallet.');
+    if (o.sent && o.sent.signature !== signature) {
+      throw new ApiError(409, 'ALREADY_SENT', 'This quote was already used for another buy.');
+    }
+    o.sent ??= { result: Promise.resolve({ kind: 'uncertain', signature }), signature };
+
+    const started = performance.now();
+    let state: Awaited<ReturnType<ChainService['getLanding']>> = 'pending';
+    for (;;) {
+      state = await chain.getLanding(signature, o.lastValidBlockHeight).catch(() => 'pending' as const);
+      if (state !== 'pending' || performance.now() - started + watchEveryMs > answerWithinMs) break;
+      await new Promise((resolve) => setTimeout(resolve, watchEveryMs));
+    }
+    const answer = (status: ExecuteResult['status'], why: Problem | null): ExecuteResult => {
+      logger[status === 'success' ? 'info' : 'warn']('swap result', { wallet: shortAddress(wallet), status, problem: why?.code ?? null, by: 'wallet' });
+      return { status, signature, outAmount: null, problem: why };
+    };
+    if (state === 'success') {
+      afterBuy(wallet, o);
+      return answer('success', null);
+    }
+    if (state === 'failed') return answer('failed', problem('SWAP_FAILED'));
+    if (state === 'expired') return answer('failed', problem('ORDER_EXPIRED'));
+    return answer('unknown', problem('STATUS_UNKNOWN'));
+  }
+
+  return { order, execute, sent };
 }

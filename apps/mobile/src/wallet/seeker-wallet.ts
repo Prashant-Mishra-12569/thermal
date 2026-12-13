@@ -1,3 +1,4 @@
+import { getBase58Decoder } from '@solana/kit'
 import type { DappIdentity, SeekerConnect } from '@solana-mobile/seeker-connect-react-native'
 import { WalletError, type SigningWallet, type WalletErrorCode } from './types'
 
@@ -10,6 +11,7 @@ export type SeekerClient = Pick<
   | 'signIn'
   | 'signMessages'
   | 'signTransactions'
+  | 'signAndSendTransactions'
   | 'walletAvailability'
 >
 
@@ -63,6 +65,38 @@ export function createSeekerWallet(
       return action()
     })
 
+  /** Runs one wallet request for the signed-in account, asking to connect first when needed. */
+  const forAccount = <T>(address: string, request: () => Promise<T | undefined>, missing: string) =>
+    open(async () => {
+      const saved = await savedFor(address)
+      const reuse = saved === 'match' && !refusesSaved
+      if (saved !== 'none' && !reuse) await client.disconnect()
+
+      let failure: WalletError | undefined
+      let result: T | undefined
+      try {
+        // Without a saved connection, the wallet asks to connect and to sign in the same visit.
+        result = await request()
+      } catch (error) {
+        failure = toWalletError(error)
+      }
+      if (reuse) {
+        if (failure?.code === 'not-authorized') {
+          refusesSaved = true
+          await client.disconnect()
+        }
+      } else if ((await savedFor(address)) === 'other') {
+        await client.disconnect()
+        throw new WalletError('wrong-account')
+      } else if (failure?.code === 'not-authorized') {
+        // It was a fresh question, so this is the user saying no.
+        throw new WalletError('cancelled', { cause: failure })
+      }
+      if (failure) throw failure
+      if (!result) throw new WalletError('failed', { message: missing })
+      return result
+    })
+
   return {
     restore: () =>
       run(async () => {
@@ -84,35 +118,20 @@ export function createSeekerWallet(
         return signed
       }),
     signTransaction: (address, transaction) =>
-      open(async () => {
-        const saved = await savedFor(address)
-        const reuse = saved === 'match' && !refusesSaved
-        if (saved !== 'none' && !reuse) await client.disconnect()
-
-        let failure: WalletError | undefined
-        let signed: Uint8Array | undefined
-        try {
-          // Without a saved connection, the wallet asks to connect and to sign in the same visit.
-          signed = (await client.signTransactions([transaction]))[0]
-        } catch (error) {
-          failure = toWalletError(error)
-        }
-        if (reuse) {
-          if (failure?.code === 'not-authorized') {
-            refusesSaved = true
-            await client.disconnect()
-          }
-        } else if ((await savedFor(address)) === 'other') {
-          await client.disconnect()
-          throw new WalletError('wrong-account')
-        } else if (failure?.code === 'not-authorized') {
-          // It was a fresh question, so this is the user saying no.
-          throw new WalletError('cancelled', { cause: failure })
-        }
-        if (failure) throw failure
-        if (!signed) throw new WalletError('failed', { message: 'The wallet returned no signed transaction' })
-        return signed
-      }),
+      forAccount(
+        address,
+        async () => (await client.signTransactions([transaction]))[0],
+        'The wallet returned no signed transaction',
+      ),
+    signAndSendTransaction: (address, transaction) =>
+      forAccount(
+        address,
+        async () => {
+          const signature = (await client.signAndSendTransactions([transaction]))[0]
+          return signature?.length === 64 ? getBase58Decoder().decode(signature) : undefined
+        },
+        'The wallet returned no transaction id',
+      ),
     disconnect: () => run(() => client.disconnect()),
   }
 }

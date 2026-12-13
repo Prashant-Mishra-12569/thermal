@@ -75,6 +75,7 @@ const makeApp = () =>
         getLanding: landing,
       },
       answerWithinMs: 100,
+      watchEveryMs: 20,
     },
     jwtSecret: SECRET,
     now: () => clock,
@@ -122,6 +123,7 @@ describe('POST /v1/swap/order', () => {
       // 0.1% of $10.02, and 10,000 lamports at $50.
       feeUsd: 0.0105,
       expiresAt: clock / 1000 + 50,
+      send: 'wallet',
       problem: null,
     });
     const [call] = jup.orders();
@@ -130,6 +132,7 @@ describe('POST /v1/swap/order', () => {
       outputMint: BONK,
       amount: '200000000',
       taker: user.address,
+      excludeRouters: 'jupiterz',
     });
     expect(call!.headers['x-api-key']).toBe('jup-key-value');
   });
@@ -522,6 +525,65 @@ describe('POST /v1/swap/execute', () => {
   });
 });
 
+describe('POST /v1/swap/sent', () => {
+  const OTHER_SIGNATURE = '3Z8gYqx1uU3bUbWNmVnvyQwLhUWkAnELYkEBTH8F2dMQa1v3TkTt4hdkmdKwWxmEyeWWDRRJZ8a6tEoV7S7RAZbh';
+  const sent = (requestId: string, signature = SIGNATURE, as?: TestWallet) =>
+    send('POST', '/v1/swap/sent', { requestId, signature }, as);
+
+  it('lets the wallet send an order where the user is the only signer, and leaves out market makers', async () => {
+    expect((await order()).body.send).toBe('wallet');
+    jup.state.order = { router: 'jupiterz', transaction: buildTransaction(user.address, createWallet().address) };
+    expect((await order()).body.send).toBe('server');
+    jup.state.order = { transaction: '', errorCode: 1 };
+    expect((await order()).body.send).toBeNull();
+    for (const call of jup.orders()) expect(call.url.searchParams.get('excludeRouters')).toBe('jupiterz');
+  });
+
+  it('only watches the chain: sends nothing and never uses our Jupiter key for it', async () => {
+    const { requestId } = await approved();
+    landing.mockResolvedValueOnce('pending').mockResolvedValue('success');
+    expect((await sent(requestId)).body).toEqual({ status: 'success', signature: SIGNATURE, outAmount: null, problem: null });
+    expect(landing).toHaveBeenCalledWith(SIGNATURE, 1000n);
+    expect(jup.executes()).toHaveLength(0);
+    // Asking again is safe, and the after-buy step runs once.
+    expect((await sent(requestId)).body.status).toBe('success');
+    expect(onBuy).toHaveBeenCalledExactlyOnceWith(user.address);
+  });
+
+  it('says how it went when it did not go through, and says it is unsure while it is pending', async () => {
+    const { requestId } = await approved();
+    expect((await sent(requestId)).body).toMatchObject({ status: 'unknown', problem: { code: 'STATUS_UNKNOWN' } });
+    landing.mockResolvedValue('failed');
+    expect((await sent(requestId)).body).toMatchObject({ status: 'failed', problem: { code: 'SWAP_FAILED' } });
+    landing.mockResolvedValue('expired');
+    expect((await sent(requestId)).body).toMatchObject({ status: 'failed', problem: { code: 'ORDER_EXPIRED' } });
+    expect(onBuy).not.toHaveBeenCalled();
+  });
+
+  it('keeps one signature per order and refuses orders that are not for the wallet to send', async () => {
+    const { requestId } = await approved();
+    await sent(requestId);
+    expect(codeOf(await sent(requestId, OTHER_SIGNATURE))).toEqual([409, 'ALREADY_SENT']);
+    expect(codeOf(await sent(requestId, SIGNATURE, createWallet()))).toEqual([404, 'ORDER_NOT_FOUND']);
+    expect(codeOf(await sent('request-unknown'))).toEqual([404, 'ORDER_NOT_FOUND']);
+    jup.state.order = { router: 'jupiterz', transaction: buildTransaction(user.address, createWallet().address) };
+    const maker = await order();
+    expect(codeOf(await sent(maker.body.requestId))).toEqual([409, 'NOT_WALLET_ORDER']);
+  });
+
+  it('still lets an older app send a wallet order through us', async () => {
+    const { requestId, signed } = await approved();
+    expect((await execute(requestId, signed)).body.status).toBe('success');
+  });
+
+  it('needs sign-in and a real signature, and takes no extra fields', async () => {
+    const { requestId } = await approved();
+    expect((await send('POST', '/v1/swap/sent', { requestId, signature: SIGNATURE }, null)).status).toBe(401);
+    expect(codeOf(await sent(requestId, 'not-a-signature'))).toEqual([400, 'VALIDATION_ERROR']);
+    expect((await send('POST', '/v1/swap/sent', { requestId, signature: SIGNATURE, signedTransaction: 'AAAA' })).status).toBe(400);
+  });
+});
+
 describe('GET /v1/wallet/balances', () => {
   const get = (as: TestWallet | null = user) => send('GET', '/v1/wallet/balances', undefined, as);
 
@@ -565,6 +627,7 @@ it('answers 503 when buying is not set up', async () => {
   app = createApp({ logger: log.logger });
   expect((await order()).status).toBe(503);
   expect((await execute('x', 'AAAA')).status).toBe(503);
+  expect((await send('POST', '/v1/swap/sent', { requestId: 'x', signature: SIGNATURE })).status).toBe(503);
   expect((await send('GET', '/v1/wallet/balances')).status).toBe(503);
   expect((await send('GET', `/v1/token/${BONK}`)).status).toBe(503);
 });

@@ -73,6 +73,8 @@ export interface ApiClient {
     order(request: OrderRequest): Promise<Order>
     /** Sends a signed buy. Real money: call it once per order. */
     execute(body: { requestId: string; signedTransaction: string }): Promise<ExecuteResult>
+    /** The wallet sent the buy itself. Sends nothing, only asks how it went, so asking again is safe. */
+    sent(body: { requestId: string; signature: string }): Promise<ExecuteResult>
   }
 }
 
@@ -211,6 +213,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         request('POST', '/swap/order', { schema: orderSchema, body, auth: true, timeoutMs: ORDER_TIMEOUT_MS }),
       execute: (body) =>
         request('POST', '/swap/execute', { schema: executeSchema, body, auth: true, timeoutMs: EXECUTE_TIMEOUT_MS }),
+      sent: (body) =>
+        request('POST', '/swap/sent', { schema: executeSchema, body, auth: true, timeoutMs: EXECUTE_TIMEOUT_MS }),
     },
   }
 }

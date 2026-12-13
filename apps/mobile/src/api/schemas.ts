@@ -197,6 +197,8 @@ export const orderSchema = z.object({
   feeUsd: z.number().nullable(),
   /** Unix seconds. */
   expiresAt: z.number().nullable(),
+  /** `wallet`: the wallet signs and sends it itself. Missing or `server`: it comes back to us signed. */
+  send: z.enum(['wallet', 'server']).nullish(),
   problem: problemSchema.nullable(),
 })
 

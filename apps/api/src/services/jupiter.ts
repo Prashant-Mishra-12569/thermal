@@ -73,7 +73,14 @@ const REFUSED_CODES = new Set([-1, -2, -3, -1002, -1003, -1004, -1005, -2002, -2
 
 export interface JupiterService {
   /** Without a taker it is only a price. */
-  order(request: { inputMint: string; outputMint: string; amount: bigint; taker?: string }): Promise<JupiterOrder>;
+  order(request: {
+    inputMint: string;
+    outputMint: string;
+    amount: bigint;
+    taker?: string;
+    /** Routes to leave out, such as `jupiterz` (market makers, who sign after the taker). */
+    excludeRouters?: string[];
+  }): Promise<JupiterOrder>;
   /** Sends once and never retries. Never throws. */
   execute(request: { requestId: string; signedTransaction: string }): Promise<SendResult>;
 }
@@ -122,8 +129,14 @@ export function createJupiter(options: JupiterOptions): JupiterService {
   }
 
   return {
-    async order({ inputMint, outputMint, amount, taker }) {
-      const query = new URLSearchParams({ inputMint, outputMint, amount: amount.toString(), ...(taker ? { taker } : {}) });
+    async order({ inputMint, outputMint, amount, taker, excludeRouters }) {
+      const query = new URLSearchParams({
+        inputMint,
+        outputMint,
+        amount: amount.toString(),
+        ...(taker ? { taker } : {}),
+        ...(excludeRouters?.length ? { excludeRouters: excludeRouters.join(',') } : {}),
+      });
       const res = await call('order', `/order?${query}`, { method: 'GET' }, ORDER_TIMEOUT_MS);
       if (res?.status === 429) throw new JupiterError('RATE_LIMITED');
       if (res?.status === 400) throw new JupiterError('REFUSED');

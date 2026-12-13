@@ -1,3 +1,4 @@
+import { getBase58Decoder } from '@solana/kit'
 import { SeekerConnectError, type SeekerConnectErrorCode } from '@solana-mobile/seeker-connect-react-native'
 import { describe, expect, it, vi } from 'vitest'
 import { createSeekerWallet, toWalletError, type SeekerClient } from './seeker-wallet'
@@ -19,6 +20,7 @@ function setup() {
     signIn: vi.fn<SeekerClient['signIn']>(),
     signMessages: vi.fn<SeekerClient['signMessages']>(async (_addresses, [message]) => [message!]),
     signTransactions: vi.fn<SeekerClient['signTransactions']>(async ([transaction]) => [transaction!]),
+    signAndSendTransactions: vi.fn<SeekerClient['signAndSendTransactions']>(async () => [new Uint8Array(64).fill(9)]),
     walletAvailability: vi.fn<SeekerClient['walletAvailability']>(async () => 'other'),
   }
   return { client, wallet: createSeekerWallet(client, { identity }) }
@@ -114,6 +116,39 @@ describe('createSeekerWallet', () => {
       const { client, wallet } = setup()
       client.signTransactions.mockResolvedValueOnce([])
       await expect(wallet.signTransaction('ADDR', transaction)).rejects.toMatchObject({ code: 'failed' })
+    })
+  })
+
+  describe('signing and sending a transaction', () => {
+    const transaction = new Uint8Array([7])
+
+    it('lets the wallet send it with the saved connection, and returns the transaction id', async () => {
+      const { client, wallet } = setup()
+      client.restore.mockResolvedValue(authorization())
+      const id = getBase58Decoder().decode(new Uint8Array(64).fill(9))
+      expect(await wallet.signAndSendTransaction('ADDR', transaction)).toBe(id)
+      expect(client.signAndSendTransactions).toHaveBeenCalledExactlyOnceWith([transaction])
+      expect(client.signTransactions).not.toHaveBeenCalled()
+      expect(client.disconnect).not.toHaveBeenCalled()
+    })
+
+    it('checks the account like signing does', async () => {
+      const { client, wallet } = setup()
+      client.restore.mockResolvedValueOnce(null).mockResolvedValue(authorization())
+      await expect(wallet.signAndSendTransaction('SOMEONE', transaction)).rejects.toMatchObject({
+        code: 'wrong-account',
+      })
+      client.restore.mockResolvedValue(null)
+      client.signAndSendTransactions.mockRejectedValueOnce(new SeekerConnectError('authorization-declined', ''))
+      await expect(wallet.signAndSendTransaction('ADDR', transaction)).rejects.toMatchObject({ code: 'cancelled' })
+    })
+
+    it('fails without a transaction id', async () => {
+      const { client, wallet } = setup()
+      for (const reply of [[], [new Uint8Array(3)]]) {
+        client.signAndSendTransactions.mockResolvedValueOnce(reply)
+        await expect(wallet.signAndSendTransaction('ADDR', transaction)).rejects.toMatchObject({ code: 'failed' })
+      }
     })
   })
 })

@@ -24,13 +24,21 @@ function setup() {
     log.push('send')
     return SUCCESS
   })
+  const signAndSendTransaction = vi.fn<BuyerDeps['wallet']['signAndSendTransaction']>(async () => {
+    log.push('wallet sends')
+    return SIGNATURE
+  })
+  const sent = vi.fn<BuyerDeps['api']['swap']['sent']>(async () => {
+    log.push('ask')
+    return { ...SUCCESS, outAmount: null }
+  })
   const waitForForeground = vi.fn(async () => {
     log.push('front')
     return true
   })
   const buyer = createBuyer({
-    wallet: { signTransaction },
-    api: { swap: { execute } },
+    wallet: { signTransaction, signAndSendTransaction },
+    api: { swap: { execute, sent } },
     waitForForeground,
     unsure: { get: () => memory.unsure, set: (buy) => void (memory.unsure = buy) },
   })
@@ -43,7 +51,7 @@ function setup() {
       onStep: (step) => steps.push(step),
       ...request,
     })
-  return { buy, signTransaction, execute, waitForForeground, memory, steps, log }
+  return { buy, signTransaction, execute, signAndSendTransaction, sent, waitForForeground, memory, steps, log }
 }
 
 beforeEach(() => {
@@ -361,5 +369,84 @@ describe('when the network fails after signing', () => {
     waitForForeground.mockResolvedValueOnce(true).mockResolvedValue(false)
     expect(await finish(buy())).toEqual({ status: 'unknown', signature: SIGNATURE })
     expect(execute).toHaveBeenCalledOnce()
+  })
+})
+
+describe('when the wallet sends the buy itself', () => {
+  const walletOrder = { send: 'wallet' } as const
+
+  it('lets the wallet sign and send it, then asks the server how it went', async () => {
+    const { buy, signTransaction, execute, signAndSendTransaction, sent, steps, log, memory } = setup()
+    expect(await buy(walletOrder)).toEqual({ status: 'success', signature: SIGNATURE, outAmount: null })
+    expect(log).toEqual(['wallet sends', 'front', 'ask'])
+    expect(steps).toEqual(['signing', 'sending'])
+    const unsigned = new Uint8Array(Buffer.from(unsignedTransaction(), 'base64'))
+    expect(signAndSendTransaction).toHaveBeenCalledExactlyOnceWith(ME, unsigned)
+    expect(sent).toHaveBeenCalledExactlyOnceWith({ requestId: 'order-1', signature: SIGNATURE })
+    expect(signTransaction).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+    expect(memory.unsure).toBeNull()
+  })
+
+  it('is remembered before the wallet opens, because the wallet may send it right away', async () => {
+    const { buy, signAndSendTransaction, memory } = setup()
+    signAndSendTransaction.mockImplementationOnce(async () => {
+      expect(memory.unsure).toMatchObject({ address: ME, mint: MINT, usd: 10, signature: null })
+      return SIGNATURE
+    })
+    await buy(walletOrder)
+    expect(signAndSendTransaction).toHaveBeenCalledOnce()
+  })
+
+  it('says nothing was sent only when the wallet surely sent nothing', async () => {
+    const { buy, signAndSendTransaction, memory } = setup()
+    signAndSendTransaction.mockRejectedValueOnce(new WalletError('cancelled'))
+    expect(await buy(walletOrder)).toMatchObject({ status: 'stopped', reason: 'cancelled' })
+    expect(memory.unsure).toBeNull()
+
+    for (const code of ['session-closed', 'failed'] as const) {
+      signAndSendTransaction.mockRejectedValueOnce(new WalletError(code))
+      expect(await buy({ ...walletOrder, requestId: `order-${code}` })).toEqual({ status: 'unknown', signature: null })
+      expect(memory.unsure).toMatchObject({ signature: null })
+      memory.unsure = null
+    }
+  })
+
+  it('reports a failed buy and keeps asking while it is pending, a few times', async () => {
+    const { buy, sent, memory } = setup()
+    const failed: ExecuteResult = {
+      status: 'failed',
+      signature: SIGNATURE,
+      outAmount: null,
+      problem: { code: 'SWAP_FAILED', message: 'Nope.' },
+    }
+    sent.mockResolvedValueOnce(failed)
+    expect(await buy(walletOrder)).toEqual({ status: 'failed', signature: SIGNATURE, message: 'Nope.' })
+    expect(memory.unsure).toBeNull()
+
+    sent.mockReset()
+    sent.mockResolvedValue({ status: 'unknown', signature: SIGNATURE, outAmount: null, problem: null })
+    expect(await buy({ ...walletOrder, requestId: 'order-2' })).toEqual({ status: 'unknown', signature: SIGNATURE })
+    expect(sent).toHaveBeenCalledTimes(3)
+    expect(memory.unsure).toMatchObject({ signature: SIGNATURE })
+  })
+
+  it('never says nothing was sent once the wallet sent it', async () => {
+    const { buy, sent, waitForForeground, memory } = setup()
+    sent.mockRejectedValueOnce(apiError('ORDER_NOT_FOUND'))
+    expect(await buy(walletOrder)).toEqual({ status: 'unknown', signature: SIGNATURE })
+    expect(memory.unsure).toMatchObject({ signature: SIGNATURE })
+
+    memory.unsure = null
+    waitForForeground.mockResolvedValueOnce(false)
+    expect(await buy({ ...walletOrder, requestId: 'order-2' })).toEqual({ status: 'unknown', signature: SIGNATURE })
+    expect(memory.unsure).toMatchObject({ signature: SIGNATURE })
+  })
+
+  it('asks again when the connection drops', async () => {
+    const { buy, sent } = setup()
+    sent.mockRejectedValueOnce(apiError('NETWORK'))
+    expect(await finish(buy(walletOrder))).toMatchObject({ status: 'success' })
+    expect(sent).toHaveBeenCalledTimes(2)
   })
 })

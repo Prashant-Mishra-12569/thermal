@@ -52,4 +52,9 @@ export interface SigningWallet extends ThermalWallet {
    * the saved connection is gone or belongs to another account.
    */
   signTransaction(address: string, transaction: Uint8Array): Promise<Uint8Array>
+  /**
+   * The wallet signs and sends it itself, and may add its own safety steps first. Returns the transaction id
+   * (base58). Asks to connect first, like `signTransaction`.
+   */
+  signAndSendTransaction(address: string, transaction: Uint8Array): Promise<string>
 }

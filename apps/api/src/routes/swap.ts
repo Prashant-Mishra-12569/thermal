@@ -25,6 +25,11 @@ const executeBody = z.strictObject({
     .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'must be base64'),
 });
 
+const sentBody = z.strictObject({
+  requestId: z.string().min(1).max(200),
+  signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/, 'must be a transaction signature'),
+});
+
 export interface SwapRouteDeps {
   swap: SwapService;
   chain: Pick<ChainService, 'getBalances'>;
@@ -66,6 +71,11 @@ export function swapRoutes({ swap, chain, prices, jwtSecret, now }: SwapRouteDep
 
   app.post('/swap/execute', ...signedIn('swap-execute', 20), async (c) =>
     c.json(await swap.execute(c.var.wallet, await parseBody(c, executeBody))),
+  );
+
+  // The wallet sent the buy itself. Only reads the chain.
+  app.post('/swap/sent', ...signedIn('swap-sent', 30), async (c) =>
+    c.json(await swap.sent(c.var.wallet, await parseBody(c, sentBody))),
   );
 
   return app;

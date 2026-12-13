@@ -36,16 +36,22 @@ const fake = vi.hoisted(() => ({
   balances: vi.fn(),
   order: vi.fn(),
   execute: vi.fn(),
+  sent: vi.fn(),
   signTransaction: vi.fn(),
+  signAndSendTransaction: vi.fn(),
 }))
 vi.mock('@/src/services', async () => {
   const { createBuyer } = await import('./buy')
   const { useApp: app } = await import('@/src/state/app-store')
-  const api = { token: fake.token, balances: fake.balances, swap: { order: fake.order, execute: fake.execute } }
+  const api = {
+    token: fake.token,
+    balances: fake.balances,
+    swap: { order: fake.order, execute: fake.execute, sent: fake.sent },
+  }
   return {
     api,
     buyer: createBuyer({
-      wallet: { signTransaction: fake.signTransaction },
+      wallet: { signTransaction: fake.signTransaction, signAndSendTransaction: fake.signAndSendTransaction },
       api,
       waitForForeground: async () => true,
       unsure: { get: () => app.getState().unsureBuy, set: (buy) => app.getState().setUnsureBuy(buy) },
