@@ -188,13 +188,22 @@ describe('POST /v1/ask', () => {
     expect(mints(await ask(`https://dexscreener.com/solana/${POOL.toLowerCase()}`))).toEqual([BONK]);
   });
 
-  it('warns about copies when there is only a name, and trusts trading, not claimed liquidity', async () => {
+  it('puts the coin real people bought before copies with made-up trading', async () => {
     const real = pool('p1', BONK, '58000', 'Bonk');
-    const copy = { ...pool('p2', FAKE, '12', 'BONK') };
+    const copy = pool('p2', FAKE, '99000000', 'BONK');
     const other = pool('p3', JUP, '999999', 'JUP');
     cg.state.routes.set('/search/pools', { data: [copy.data, other.data, real.data], included: [copy.included, other.included, real.included] });
     const answer = await ask('$bonk to the moon');
-    expect([mints(answer), answer.byName, answer.coins[0].sameName]).toEqual([[BONK, FAKE], true, 2]);
+    // Nobody to ask yet: the more traded one, with a warning.
+    expect([mints(answer), answer.byName, answer.coins[0].sameName]).toEqual([[FAKE, BONK], true, 2]);
+    // A page on CoinGecko counts for more than trading.
+    Object.assign(real.included.attributes, { coingecko_coin_id: 'bonk' });
+    const listed = await ask('$BONK?');
+    expect(listed.coins.map((c: any) => [c.mint, c.listed])).toEqual([[BONK, true], [FAKE, false]]);
+    // And real people for more than both.
+    await times(3, () => owner(FAKE));
+    clock += 61_000;
+    expect(mints(await ask('$BONK now'))).toEqual([FAKE, BONK]);
     // With an address in the text, the name is not needed.
     expect((await ask(`$BONK ${JUP}`)).byName).toBe(false);
   });

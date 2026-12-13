@@ -21,11 +21,13 @@ export interface AskedCoin extends TokenDetails {
   crowd: CrowdStats | null;
   /** Coins found by the same name, this one included. Above 1, a name proves nothing. */
   sameName: number;
+  /** Has a page on CoinGecko. Only known when it was found by name. */
+  listed: boolean | null;
 }
 
 export interface Answer {
   coins: AskedCoin[];
-  /** Only a name was given, so this is our best guess, the most traded first. */
+  /** Only a name was given, so this is our best guess, the one most real people bought first. */
   byName: boolean;
   /** A post was opened to find the coin. */
   readPost: boolean;
@@ -55,7 +57,7 @@ const poolsResponse = z.object({
     }),
   ),
   included: z
-    .array(z.object({ id: z.string(), attributes: z.object({ address: z.string(), symbol: z.string().nullish() }) }))
+    .array(z.object({ id: z.string(), attributes: z.object({ address: z.string(), symbol: z.string().nullish(), coingecko_coin_id: z.string().nullish() }) }))
     .nullish(),
 });
 const coinResponse = z.object({ platforms: z.record(z.string(), z.string().nullish()).nullish() });
@@ -149,24 +151,36 @@ export function createAsk(deps: AskDeps): AskService {
     return real.flatMap((a) => (isToken(a) ? [a] : (byPool.get(a) ?? [])));
   }
 
-  async function fromTicker(ticker: string): Promise<Map<string, number>> {
+  /** Everyone can copy a name, and make up trades and money for the copy as well. Real people are harder to copy. */
+  async function fromTicker(ticker: string): Promise<Named[]> {
     const { data, included } = await pools('/onchain/search/pools', { query: { query: ticker, network: 'solana', include: 'base_token' } });
-    const symbols = new Map(included?.map((t) => [t.id, t.attributes.symbol?.toUpperCase()]));
+    const tokens = new Map(included?.map((t) => [t.id, t.attributes]));
     const volume = new Map<string, number>();
+    const listed = new Set<string>();
     for (const p of data) {
       const { id } = p.relationships.base_token.data;
-      if (symbols.get(id) !== ticker) continue;
+      if (tokens.get(id)?.symbol?.toUpperCase() !== ticker) continue;
       const mint = mintOf(id);
-      // By trading, not by liquidity: a copy with a made-up pool can show any amount of money.
+      if (tokens.get(id)?.coingecko_coin_id) listed.add(mint);
       volume.set(mint, (volume.get(mint) ?? 0) + Math.max(0, toNumber(p.attributes.volume_usd?.h24) ?? 0));
     }
-    return volume;
+    const named = await Promise.all(
+      [...volume].map(async ([mint, usd]): Promise<Named> => ({
+        mint,
+        volume: usd,
+        listed: listed.has(mint),
+        buyers: (await heat.crowd(mint))?.buyers ?? 0,
+        sameName: volume.size,
+      })),
+    );
+    return named.sort((a, b) => b.buyers - a.buyers || Number(b.listed) - Number(a.listed) || b.volume - a.volume);
   }
 
-  type Found = { mints: string[]; byName: boolean; readPost: boolean; sameName: Map<string, number> };
+  type Named = { mint: string; volume: number; listed: boolean; buyers: number; sameName: number };
+  type Found = { mints: string[]; byName: boolean; readPost: boolean; named: Map<string, Named> };
 
   async function find(text: string): Promise<Found> {
-    const nothing: Found = { mints: [], byName: false, readPost: false, sameName: new Map() };
+    const nothing: Found = { mints: [], byName: false, readPost: false, named: new Map() };
     let clues = findClues(text);
     if (!hasClues(clues)) return nothing;
     if (!(await takeCredit(db, 'ask', BUDGET, Math.floor(now() / 1000)))) return nothing;
@@ -194,12 +208,15 @@ export function createAsk(deps: AskDeps): AskService {
     const mints = [...new Set(await fromAddresses([...clues.addresses, ...dex.flat(), ...coins.flat()].slice(0, 12)))];
     if (mints.length) return { ...nothing, mints: mints.slice(0, MAX_COINS), readPost: opened !== '' };
 
-    // Only names. The most traded coin of each name first, then its copies.
-    const named = await Promise.all(clues.tickers.slice(0, 3).map(fromTicker));
-    const sameName = new Map(named.flatMap((group) => [...group.keys()].map((mint) => [mint, group.size] as const)));
-    const ranked = named.map((group) => [...group].sort((a, b) => b[1] - a[1]).map(([mint]) => mint));
+    // Only names. The likeliest coin of each name first, then its copies.
+    const ranked = await Promise.all(clues.tickers.slice(0, 3).map(fromTicker));
     const turns = Array.from({ length: MAX_COINS }, (_, i) => ranked.flatMap((list) => list[i] ?? [])).flat();
-    return { mints: turns.slice(0, MAX_COINS), byName: turns.length > 0, readPost: opened !== '', sameName };
+    return {
+      mints: turns.slice(0, MAX_COINS).map((t) => t.mint),
+      byName: turns.length > 0,
+      readPost: opened !== '',
+      named: new Map(turns.map((t) => [t.mint, t])),
+    };
   }
 
   return {
@@ -209,7 +226,7 @@ export function createAsk(deps: AskDeps): AskService {
       for (const [k, v] of answers) if (t - v.at > CACHE_MS || answers.size > 500) answers.delete(k);
       let entry = answers.get(key);
       if (!entry) answers.set(key, (entry = { at: t, found: find(key) }));
-      const { mints, byName, readPost: opened, sameName } = await entry.found;
+      const { mints, byName, readPost: opened, named } = await entry.found;
 
       const details = await market.getTokens([WSOL_MINT, ...mints]);
       const solPrice = details.get(WSOL_MINT)?.price ?? null;
@@ -219,7 +236,8 @@ export function createAsk(deps: AskDeps): AskService {
           mint,
           ...(details.get(mint) ?? empty),
           crowd: await heat.crowd(mint),
-          sameName: sameName.get(mint) ?? 1,
+          sameName: named.get(mint)?.sameName ?? 1,
+          listed: named.get(mint)?.listed ?? null,
         })),
       );
       // Dollars and staked SOL are not what anyone asks about, unless there is nothing else.
