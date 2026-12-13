@@ -3,12 +3,10 @@ import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native'
-import { requestPinWidget } from 'react-native-android-widget'
 import type { MePatch } from '@/src/api'
 import { Banner, Button, ListCard, ListRow, Nudge, Screen } from '@/src/components'
 import { copy } from '@/src/copy/strings'
 import { refreshWidgets, turnOffAlerts, turnOnAlerts } from '@/src/glance/background'
-import { COINS_WIDGET, WIDGET_NAME } from '@/src/glance/widget'
 import { links } from '@/src/links'
 import { forgetTiles } from '@/src/map/forget-tiles'
 import { BackButton } from '@/src/nav/back-button'
@@ -63,12 +61,6 @@ export default function Settings() {
       const on = await turnOnAlerts(copy.alerts.hello)
       setAlerts(on ? 'on' : 'off')
       if (!on) setNotice(copy.alerts.denied)
-    })
-
-  const addWidget = (widgetName: string) =>
-    run(async () => {
-      // Some home screens do not let an app ask.
-      if (!(await requestPinWidget({ widgetName }).catch(() => false))) setNotice(copy.settings.widgetFailed)
     })
 
   const toggleGhost = (next: boolean) =>
@@ -142,10 +134,7 @@ export default function Settings() {
             value={room?.name ?? copy.settings.noRoom}
           />
         ) : null}
-        <ListRow disabled={busy} onPress={() => void addWidget(WIDGET_NAME)} title={copy.settings.widget} />
-        {session ? (
-          <ListRow disabled={busy} onPress={() => void addWidget(COINS_WIDGET)} title={copy.settings.coinsWidget} />
-        ) : null}
+        <ListRow onPress={() => router.push('/widgets')} title={copy.settings.widget} />
       </ListCard>
       <View style={[styles.card, styles.row]}>
         <View style={styles.words}>

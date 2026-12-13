@@ -281,6 +281,8 @@ export function createTokens({ coingecko, market, heat, chain, jupiter, now, wai
           // Only removals of more than a quarter of what is left can matter to the check; a fifth leaves room.
           query: { kind: 'remove', volume_in_usd_greater_than: Math.max(1, Math.floor(depth / 5)), per_page: EVENTS_PER_PAGE },
           schema: liquidityEventsResponseSchema,
+          // How CoinGecko says that it does not follow this exchange.
+          expected: 400,
         });
         const list: LiquidityEvent[] = data.map((e) => e.attributes);
         const last = isoToUnix(list.at(-1)?.block_timestamp);
@@ -288,7 +290,7 @@ export function createTokens({ coingecko, market, heat, chain, jupiter, now, wai
         if (meta?.next_cursor && (last === null || last > now() / 1000 - DAY_SEC)) list.push({ kind: 'remove' });
         return list;
       } catch (err) {
-        if (dex && err instanceof CoinGeckoError && err.status === 400) untracked.set(dex, true, 6 * HOUR);
+        if (dex && err instanceof CoinGeckoError && err.status === 400) untracked.set(dex, true, 7 * 24 * HOUR);
         throw err;
       }
     });

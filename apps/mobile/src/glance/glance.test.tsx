@@ -4,9 +4,10 @@ import { copy } from '@/src/copy/strings'
 import { useApp } from '@/src/state/app-store'
 import { lookForLeaving, lookForSpike, refreshWidgets, turnOffAlerts, turnOnAlerts } from './background'
 import { drawField, headerOf, placeBlooms } from './field'
-import { loadGlance } from './glance'
+import { loadGlance, type Glance } from './glance'
 import { findSpike, isQuietHour, mayTell } from './spike'
-import { GlanceWidget } from './widget'
+import { litPlaces, placesFor } from './ember'
+import { COINS_WIDGET, glanceWidget, HOTTEST_WIDGET, WIDGET_NAME } from './widget'
 
 const fake = vi.hoisted(() => ({ heat: vi.fn(), trending: vi.fn(), coins: vi.fn() }))
 vi.mock('@/src/services', () => ({ api: fake }))
@@ -101,12 +102,32 @@ describe('what the widget shows', () => {
 
   it('names CoinGecko, the time and the buyers, and leads to the token', async () => {
     const glance = await loadGlance(fake, 'CELL', NOON.getTime())
-    const drawn = JSON.stringify(expand(GlanceWidget({ glance, height: 200, width: 300, look: 'dark' })))
+    const drawn = draw(WIDGET_NAME, glance, 300, 200)
     for (const words of ['Data: CoinGecko', '12:30', '6 buyers', 'BONK', 'thermal://token/A'])
       expect(drawn).toContain(words)
-    const empty = JSON.stringify(expand(GlanceWidget({ glance: null, height: 110, width: 180, look: 'light' })))
-    expect(empty).toContain(copy.widget.name)
-    expect(empty).not.toContain('NaN')
+    expect(draw(WIDGET_NAME, null, 180, 110)).toContain(copy.widget.name)
+  })
+
+  it('says whose number the large one is, and lights one place for each', async () => {
+    fake.heat.mockResolvedValueOnce(QUIET)
+    fake.heat.mockResolvedValueOnce(heat({ source: 'seeker-sample', area: 'all', sampleSize: 150 }))
+    const glance = await loadGlance(fake, 'CELL', NOON.getTime())
+    const drawn = draw(HOTTEST_WIDGET, glance, 160, 160)
+    for (const words of ['JUP', 'of 150 Seeker owners bought it today', 'Data: CoinGecko', 'thermal://token/A'])
+      expect(drawn).toContain(words)
+    expect(drawn.match(/fill-opacity=..0\.95/g)).toHaveLength(6)
+    const { places } = placesFor(160, 160, 150)
+    expect(litPlaces(places, 9, 160, 160).size).toBe(9)
+  })
+
+  it('draws every widget before the first answer, at any size', () => {
+    for (const name of [HOTTEST_WIDGET, WIDGET_NAME, COINS_WIDGET])
+      for (const [w, h] of [
+        [110, 110],
+        [180, 110],
+        [420, 260],
+      ] as const)
+        expect(draw(name, null, w, h)).not.toMatch(/NaN|undefined/)
   })
 
   it('asks the server nothing when there is no widget', async () => {
@@ -160,6 +181,9 @@ describe('the thermal picture', () => {
     expect(drawField(180, 110, [], 'dark')).toMatch(/^<svg .*<\/svg>$/)
   })
 })
+
+const draw = (name: string, glance: Glance | null, width: number, height: number) =>
+  JSON.stringify(expand(glanceWidget(name, { glance, height, width }).dark))
 
 /** Calls the parts the way Android's builder does. */
 function expand(node: any): unknown {

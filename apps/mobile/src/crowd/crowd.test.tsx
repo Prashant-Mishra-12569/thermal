@@ -8,8 +8,8 @@ import Coins from '@/app/coins'
 import { ApiError } from '@/src/api/errors'
 import type { Answer, AskedCoin, Crowd, OwnCoin } from '@/src/api/schemas'
 import { copy } from '@/src/copy/strings'
-import { drawField, placeBlooms } from '@/src/glance/field'
-import { loadCoinsGlance } from '@/src/glance/glance'
+import { COUNT, drawFlow, planFlow } from '@/src/glance/flow'
+import { flowOf, loadCoinsGlance } from '@/src/glance/glance'
 import { findLeaving } from '@/src/glance/spike'
 import { useApp } from '@/src/state/app-store'
 import { CrowdCard } from './crowd-card'
@@ -270,8 +270,9 @@ describe('the alert that people are leaving', () => {
 })
 
 describe('the widget of my coins', () => {
-  it('is as large as a coin is worth, and burnt out when people leave', async () => {
+  it('shows the most valuable coins, and always the one people leave', async () => {
     const api = {
+      moves: vi.fn(),
       coins: async () => [
         coin('BIG', 400),
         coin('MID', 100),
@@ -281,23 +282,64 @@ describe('the widget of my coins', () => {
       ],
     }
     const { rows } = await loadCoinsGlance(api, true, 1)
-    expect(rows.map((r) => [r.symbol, r.line, r.warmth])).toEqual([
-      ['BIG', '', 0.5],
-      ['MID', '', 0.5],
-      ['OUT', '5 sold', 0],
-    ])
-    expect(rows[0]!.heat).toBeGreaterThan(rows[1]!.heat)
-    const blooms = placeBlooms(
-      300,
-      200,
-      rows.map((r) => r.heat),
-    ).map((b, i) => ({ ...b, heat: rows[i]!.warmth! }))
-    expect(drawField(300, 200, blooms, 'dark')).toContain('#9A9187')
+    expect(rows.map((r) => r.symbol)).toEqual(['BIG', 'MID', 'OUT'])
+    expect(rows[2]!.flow).toMatchObject({ left: 5, over: 'day' })
   })
 
-  it('says what to do without a wallet, and asks nothing', async () => {
-    const coins = vi.fn()
-    expect(await loadCoinsGlance({ coins }, false, 1)).toMatchObject({ rows: [], note: copy.widget.coinsEmpty })
-    expect(coins).not.toHaveBeenCalled()
+  it('shows where the crowd goes to someone without coins, in both directions', async () => {
+    const move = (symbol: string, over: Partial<Crowd>) => ({ ...asked(`m-${symbol}`, symbol), ...crowd(over) })
+    const moves = async () => ({
+      source: 'seeker-sample' as const,
+      size: 150,
+      arriving: [
+        move('SKR', { boughtToday: 9, soldToday: 4 }),
+        move('JUP', { boughtToday: 3 }),
+        move('X', { boughtToday: 3 }),
+      ],
+      leaving: [move('ZEC', { soldToday: 3 })],
+      updatedAt: 1,
+    })
+    const coins = vi.fn(async () => [])
+    for (const signedIn of [false, true]) {
+      const { title, rows } = await loadCoinsGlance({ coins, moves }, signedIn, 1)
+      expect(title).toBe(copy.widget.moves)
+      expect(rows.map((r) => [r.symbol, r.flow?.came, r.flow?.left])).toEqual([
+        ['SKR', 9, 4],
+        ['ZEC', null, 3],
+        ['JUP', 3, null],
+      ])
+    }
+    // Nobody signed in: nobody's coins are asked for.
+    expect(coins).toHaveBeenCalledOnce()
+  })
+
+  it('says who still has it on a quiet day, and nothing when there are too few', () => {
+    expect(flowOf(crowd({ buyers: 39, holding: 31 }))).toEqual({ came: 31, left: 8, over: 'week' })
+    expect(flowOf(crowd({ buyers: null, holding: null }))).toEqual({ came: null, left: null, over: 'day' })
+    expect(flowOf(null)).toEqual({ came: null, left: null, over: 'day' })
+  })
+
+  it('draws one hexagon for each person, inside the widget and beside their number', () => {
+    const flows = [
+      { came: 9, left: 4, over: 'day' as const },
+      { came: 3, left: null, over: 'day' as const },
+    ]
+    for (const [w, h] of [
+      [250, 110],
+      [266, 232],
+      [330, 160],
+      [420, 260],
+    ] as const) {
+      const plan = planFlow(w, h, flows)
+      expect(drawFlow(w, h, plan, 'dark').match(/<polygon/g)).toHaveLength(9 + 4 + 3)
+      for (const row of plan.rows) {
+        expect(row.from).toBeLessThan(plan.axis)
+        expect(row.to + COUNT).toBeLessThanOrEqual(w)
+      }
+    }
+    // A crowd that does not fit is drawn smaller, never outside.
+    const many = planFlow(330, 160, [{ came: 900, left: 300, over: 'day' }])
+    expect(many.rows[0]!.to + COUNT).toBeLessThanOrEqual(330)
+    expect(drawFlow(330, 160, planFlow(330, 160, []), 'light')).toMatch(/^<svg .*<\/svg>$/)
   })
 })

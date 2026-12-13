@@ -13,11 +13,9 @@ import { clearAmbientCache } from '@/src/test/map'
 vi.mock('@maplibre/maplibre-react-native', async () => (await import('@/src/test/map')).mapMock)
 vi.mock('expo-image', () => ({ Image: () => null }))
 vi.mock('expo-haptics', () => ({}))
-vi.mock('react-native-android-widget', () => ({ requestPinWidget: fakeGlance.pin }))
 const fakeGlance = vi.hoisted(() => ({
   on: vi.fn(),
   off: vi.fn(),
-  pin: vi.fn(),
   refresh: vi.fn(async () => undefined),
 }))
 vi.mock('@/src/glance/background', () => ({
@@ -25,7 +23,6 @@ vi.mock('@/src/glance/background', () => ({
   turnOffAlerts: fakeGlance.off,
   refreshWidgets: fakeGlance.refresh,
 }))
-vi.mock('@/src/glance/widget', () => ({ WIDGET_NAME: 'W', COINS_WIDGET: 'C' }))
 vi.mock('expo-constants', () => ({ default: {} }))
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), dismissAll: vi.fn() }))
 vi.mock('expo-router', () => ({ useRouter: () => nav }))
@@ -158,9 +155,8 @@ it('turns alerts on only when the phone allows them, and off again', async () =>
   expect(useApp.getState().alerts).toBe('off')
 })
 
-it('explains how to add the widget when the home screen does not let an app ask', async () => {
-  fakeGlance.pin.mockResolvedValue(false)
+it('leads to the choice of widgets and adds none by itself', async () => {
   const screen = await open()
   await fireEvent.press(screen.getByRole('button', { name: copy.settings.widget }))
-  expect(screen.getByText(copy.settings.widgetFailed)).toBeTruthy()
+  expect(nav.push).toHaveBeenCalledExactlyOnceWith('/widgets')
 })

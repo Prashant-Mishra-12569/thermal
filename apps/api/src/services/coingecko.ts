@@ -38,6 +38,8 @@ export interface CgRequest<T extends z.ZodType> {
   schema: T;
   /** Cache the validated response for this long. Omit for no caching. */
   ttlMs?: number;
+  /** An error status that is an answer too. It still throws, but is no reason to warn. */
+  expected?: number;
 }
 
 export interface CoinGeckoOptions {
@@ -111,7 +113,7 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGeckoService {
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   const base = options.baseUrl.replace(/\/+$/, '');
 
-  async function request(url: string, endpoint: string, key: string): Promise<unknown> {
+  async function request(url: string, endpoint: string, key: string, expected?: number): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {
       const started = performance.now();
       const log = (level: 'info' | 'warn', status: number | string) =>
@@ -132,7 +134,7 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGeckoService {
         log('warn', code);
         throw new CoinGeckoError(0, code, `CoinGecko request failed: ${endpoint}`);
       }
-      log(res.ok ? 'info' : 'warn', res.status);
+      log(res.ok || res.status === expected ? 'info' : 'warn', res.status);
       if (res.status === 429 && attempt < MAX_RETRIES) {
         await sleep(backoffMs(res, attempt));
         continue;
@@ -149,7 +151,7 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGeckoService {
     }
   }
 
-  async function cg<T extends z.ZodType>({ path, params, query, schema, ttlMs }: CgRequest<T>): Promise<z.output<T>> {
+  async function cg<T extends z.ZodType>({ path, params, query, schema, ttlMs, expected }: CgRequest<T>): Promise<z.output<T>> {
     if (!apiKey) throw new CoinGeckoError(0, 'NOT_CONFIGURED', 'COINGECKO_API_KEY is not set');
     const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => {
       const value = params?.[name];
@@ -161,7 +163,7 @@ export function createCoinGecko(options: CoinGeckoOptions): CoinGeckoService {
     const url = `${base}${filled}${search.size ? `?${search}` : ''}`;
 
     const load = async (): Promise<z.output<T>> => {
-      const parsed = schema.safeParse(await request(url, path, apiKey));
+      const parsed = schema.safeParse(await request(url, path, apiKey, expected));
       if (parsed.success) return parsed.data;
       const fields = [...new Set(parsed.error.issues.map((i) => i.path.filter((p) => typeof p === 'string').join('.')))];
       logger.warn('coingecko response shape changed', { endpoint: path, fields: fields.slice(0, 5) });

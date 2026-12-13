@@ -177,3 +177,12 @@ describe('cg', () => {
     }
   });
 });
+
+it('warns about an error, but not about one that is an answer', async () => {
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const { service } = setup(() => json({}, 400), { logger });
+  const request = { path: '/x', schema: z.unknown() };
+  await expect(service.cg(request)).rejects.toMatchObject({ status: 400 });
+  await expect(service.cg({ ...request, expected: 400 })).rejects.toMatchObject({ status: 400 });
+  expect([logger.warn.mock.calls.length, logger.info.mock.calls.length]).toEqual([1, 1]);
+});

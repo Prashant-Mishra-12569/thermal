@@ -324,6 +324,30 @@ showLive().catch(() => {
   $('#live-row').replaceChildren()
 })
 
+// ---------------------------------------------------------------- leaving
+
+/** The alert of the app, word for word, for a coin people really are leaving now. Nothing to leave, nothing to show. */
+async function showLeaving() {
+  const { source, size, leaving } = await fetchJson('/crowd')
+  const coin = leaving.find((c) => c.symbol && c.soldToday)
+  if (!coin) return
+  const who = source === 'seeker-sample' ? `${size} Seeker owners` : 'people on Thermal'
+  $('#alert-title').textContent = `People are leaving ${coin.symbol}`
+  $('#alert-body').textContent = `${coin.soldToday} of ${who} sold today. You still have it.`
+  $('#alert').hidden = $('#alert-note').hidden = false
+}
+showLeaving().catch(() => undefined)
+
+// ---------------------------------------------------------------- widgets
+
+const choices = [...document.querySelectorAll('#choices button')]
+for (const button of choices) {
+  button.addEventListener('click', () => {
+    for (const other of choices) other.setAttribute('aria-pressed', String(other === button))
+    for (const image of document.querySelectorAll('.home img')) image.hidden = image.dataset.widget !== button.dataset.widget
+  })
+}
+
 // ---------------------------------------------------------------- three people
 
 const seats = [...document.querySelectorAll('.seat')]

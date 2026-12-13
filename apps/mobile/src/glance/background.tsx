@@ -14,7 +14,7 @@ import { useApp } from '@/src/state/app-store'
 import { colors } from '@/src/theme/tokens'
 import { loadCoinsGlance, loadGlance, type Glance } from './glance'
 import { findLeaving, findSpike, mayTell, recent } from './spike'
-import { COINS_WIDGET, glanceWidget, WIDGET_NAME } from './widget'
+import { COINS_WIDGET, glanceWidget, WIDGETS } from './widget'
 
 const TASK = 'thermal.look-around'
 const CHANNEL = 'heat'
@@ -27,22 +27,23 @@ async function settings() {
   return useApp.getState()
 }
 
-async function glanceNow(widget: string): Promise<Glance | null> {
+/** What a widget has to show now. Null without an answer. */
+export async function glanceNow(widget: string): Promise<Glance | null> {
   const { area, session } = await settings()
   if (widget === COINS_WIDGET) return loadCoinsGlance(api, session !== null, Date.now()).catch(() => null)
   return loadGlance(api, area?.cell, Date.now()).catch(() => null)
 }
 
-/** Both widgets, when they are on the home screen. */
+/** Every widget that is on the home screen. */
 export async function refreshWidgets(): Promise<void> {
-  for (const widgetName of [WIDGET_NAME, COINS_WIDGET]) {
+  for (const widgetName of WIDGETS) {
     if ((await getWidgetInfo(widgetName)).length === 0) continue
     const glance = await glanceNow(widgetName)
     // Nothing new: what is on the home screen says how old it is.
     if (!glance) continue
     await requestWidgetUpdate({
       widgetName,
-      renderWidget: ({ width, height }) => glanceWidget({ glance, height, width }),
+      renderWidget: ({ width, height }) => glanceWidget(widgetName, { glance, height, width }),
     })
   }
 }
@@ -137,9 +138,9 @@ export function registerBackground(): void {
   registerWidgetTaskHandler(async ({ widgetAction, widgetInfo, renderWidget }) => {
     if (widgetAction === 'WIDGET_DELETED' || widgetAction === 'WIDGET_CLICK') return
     const { height, width, widgetName } = widgetInfo
-    if (widgetAction === 'WIDGET_ADDED') renderWidget(glanceWidget({ glance: null, height, width }))
+    if (widgetAction === 'WIDGET_ADDED') renderWidget(glanceWidget(widgetName, { glance: null, height, width }))
     const glance = await glanceNow(widgetName)
     // Without an answer the last one stays. It says how old it is.
-    if (glance) renderWidget(glanceWidget({ glance, height, width }))
+    if (glance) renderWidget(glanceWidget(widgetName, { glance, height, width }))
   })
 }
