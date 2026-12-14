@@ -49,6 +49,8 @@ interface AppState {
   told: Told[]
   /** When the phone last looked at the user's own coins, in epoch ms. */
   coinsAt: number
+  /** Read the notice that opening the nearby map counts their buys there for 24 hours, and agreed. */
+  mapAgreed: boolean
   finishOnboarding(): void
   setArea(area: Area): void
   signedIn(session: Session): void
@@ -63,11 +65,12 @@ interface AppState {
   setAlerts(alerts: 'on' | 'off'): void
   setTold(told: Told[]): void
   setCoinsAt(at: number): void
+  agreeToMap(): void
   forgetEverything(): void
 }
 
 /** What belongs to whoever is signed in. */
-const SIGNED_OUT = { session: null, ghost: false, skr: false, areaRes: 7, room: null } as const
+const SIGNED_OUT = { session: null, ghost: false, skr: false, areaRes: 7, room: null, mapAgreed: false } as const
 
 const outsideRoom = (scope: HeatScope): HeatScope => (scope === 'room' ? 'near' : scope)
 
@@ -115,6 +118,7 @@ export const useApp = create<AppState>()(
       setAlerts: (alerts) => set({ alerts }),
       setTold: (told) => set({ told }),
       setCoinsAt: (coinsAt) => set({ coinsAt }),
+      agreeToMap: () => set({ mapAgreed: true }),
       forgetEverything: () => {
         get().signedOut()
         set({ area: null, unsureBuy: null, alerts: 'unset', told: [], coinsAt: 0 })

@@ -6,7 +6,7 @@ import { migrate } from '../src/db/migrate.js';
 import { countSample, takeCredit } from '../src/db/pulse.js';
 import type { Db } from '../src/db/types.js';
 import { deleteUser, upsertUser } from '../src/db/users.js';
-import { createPulse, type PulseDeps } from '../src/jobs/pulse.js';
+import { createPulse, SAMPLE_SIZE, type PulseDeps } from '../src/jobs/pulse.js';
 import { deleteOldData } from '../src/jobs/retention.js';
 import { optOutId } from '../src/lib/optout.js';
 import { signSession } from '../src/lib/session.js';
@@ -15,7 +15,7 @@ import { fakeCoinGecko, type FakeRow } from './helpers/coingecko.js';
 import { fakeHelius } from './helpers/helius.js';
 import { captureLogger } from './helpers/log.js';
 import { brokenDb, createTestDb } from './helpers/pglite.js';
-import { clearAll, seedBuy, seedSampled, seedUser } from './helpers/seed.js';
+import { clearAll, seedBuy, seedSampled, seedUser, seedViewer, viewerHeaders } from './helpers/seed.js';
 import { createWallet } from './helpers/wallet.js';
 
 const SECRET = 'unit-test-session-secret-0123456789';
@@ -224,7 +224,7 @@ describe('credits', () => {
     await make({ sampleSize: 1 }).fill();
     const [row] = await db.query(`SELECT credits FROM pulse_budget WHERE kind = 'sample'`);
     expect(cg.calls).toHaveLength(3);
-    expect(Number(row!.credits)).toBe(1500 - 3);
+    expect(Number(row!.credits)).toBe(SAMPLE_SIZE * 10 - 3);
   });
 });
 
@@ -354,7 +354,10 @@ describe('people who use Thermal', () => {
 
 describe('GET /v1/heat?scope=all', () => {
   let app: ReturnType<typeof createApp>;
-  beforeEach(() => {
+  /** Shares their area and opened the map, so the map is open to them. */
+  let viewer: string;
+  beforeEach(async () => {
+    viewer = await seedViewer(db, nowSec());
     app = createApp({
       db,
       logger: log.logger,
@@ -367,7 +370,8 @@ describe('GET /v1/heat?scope=all', () => {
     cg.tokens.set(A, { name: 'Token A', symbol: 'AAA', image: 'https://img.test/a.png', price: '2', change: '1.5' });
   });
 
-  const get = async (path: string) => (await app.request(path)).json() as Promise<any>;
+  const asViewer = () => viewerHeaders(db, viewer, SECRET, nowSec());
+  const get = async (path: string) => (await app.request(path, { headers: await asViewer() })).json() as Promise<any>;
   const all = (window = '24h') => get(`/v1/heat?scope=all&window=${window}`);
   const near = () => get(`/v1/heat?scope=near&cell=${HOME}`);
   const sample = async (count: number, mints: string[], ago = HOUR) => {
@@ -495,7 +499,8 @@ describe('GET /v1/heat?scope=all', () => {
       now: () => clock,
     });
     cg.state.routes.set(`/tokens/${A}`, { data: { attributes: { name: 'Token A', symbol: 'AAA', decimals: 6, price_usd: '2' } } });
-    const local = async (query = '') => ((await (await page.request(`/v1/token/${A}${query}`)).json()) as any).local;
+    const local = async (query = '') =>
+      ((await (await page.request(`/v1/token/${A}${query}`, { headers: await asViewer() })).json()) as any).local;
     await sample(6, [A]);
     expect(await local()).toEqual({ buyers: null, trend: null, area: 'all', sample: { buyers: 6, trend: 'Heating up', size: 6 } });
     expect(await local(`?cell=${HOME}`)).toEqual({ buyers: null, trend: null, area: 'near' });

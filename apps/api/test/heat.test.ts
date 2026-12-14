@@ -10,7 +10,8 @@ import { createMarket } from '../src/services/market.js';
 import { fakeCoinGecko } from './helpers/coingecko.js';
 import { captureLogger } from './helpers/log.js';
 import { createTestDb } from './helpers/pglite.js';
-import { clearAll, seedBuy, seedUser, type SeedUser } from './helpers/seed.js';
+import { checkIn } from '../src/db/presence.js';
+import { clearAll, seedBuy, seedUser, seedViewer, VIEWER_CELL, type SeedUser } from './helpers/seed.js';
 import { createWallet } from './helpers/wallet.js';
 
 const SECRET = 'unit-test-session-secret-0123456789';
@@ -31,6 +32,8 @@ let clock: number;
 let cg: ReturnType<typeof fakeCoinGecko>;
 let log: ReturnType<typeof captureLogger>;
 let app: ReturnType<typeof createApp>;
+/** Shares their area and opened the map, so the map is open to them. */
+let viewer: string;
 
 beforeAll(async () => {
   ({ db } = await createTestDb());
@@ -52,6 +55,7 @@ beforeEach(async () => {
     jwtSecret: SECRET,
     now: () => clock,
   });
+  viewer = await seedViewer(db, Math.floor(clock / 1000));
 });
 
 const nowSec = () => Math.floor(clock / 1000);
@@ -65,8 +69,15 @@ async function people(count: number, cell: string, mints: string[] = [], over: P
   }
   return wallets;
 }
+/** Asks as the viewer, unless the headers say who asks. */
 const get = async (path: string, headers: Record<string, string> = {}) => {
-  const res = await app.request(path, { headers });
+  if (!('authorization' in headers) && !('anon' in headers)) {
+    await checkIn(db, viewer, VIEWER_CELL, nowSec());
+    await db.query('UPDATE users SET map_pass_at = $2 WHERE wallet = $1', [viewer, nowSec()]);
+    headers = { ...headers, authorization: `Bearer ${await signSession(SECRET, viewer, 'explorer', nowSec())}` };
+  }
+  const { anon: _anon, ...sent } = headers;
+  const res = await app.request(path, { headers: sent });
   const text = await res.text();
   return { status: res.status, headers: res.headers, text, body: JSON.parse(text) };
 };
@@ -366,11 +377,11 @@ describe('GET /v1/heat', () => {
       for (let i = 0; i < n; i++) last = (await get('/v1/heat?scope=all', headers)).status;
       return last;
     };
-    const ip = { 'x-real-ip': '1.2.3.4' };
+    const ip = { 'x-real-ip': '1.2.3.4', anon: '1' };
     expect(await hit(60, ip)).toBe(200);
     expect(await hit(1, ip)).toBe(429);
     const token = await signSession(SECRET, createWallet().address, 'seeker', Math.floor(Date.now() / 1000));
-    const auth = { ...ip, authorization: `Bearer ${token}` };
+    const auth = { 'x-real-ip': '1.2.3.4', authorization: `Bearer ${token}` };
     expect(await hit(120, auth)).toBe(200);
     expect(await hit(1, auth)).toBe(429);
   });

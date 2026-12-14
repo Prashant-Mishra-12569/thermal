@@ -11,7 +11,7 @@ import { fakeCoinGecko } from './helpers/coingecko.js';
 import { fakeJupiter } from './helpers/jupiter.js';
 import { captureLogger } from './helpers/log.js';
 import { createTestDb } from './helpers/pglite.js';
-import { clearAll, seedBuy, seedUser } from './helpers/seed.js';
+import { clearAll, seedBuy, seedUser, seedViewer, viewerHeaders } from './helpers/seed.js';
 import { createWallet } from './helpers/wallet.js';
 
 const SECRET = 'unit-test-session-secret-0123456789';
@@ -27,6 +27,8 @@ let clock: number;
 let cg: ReturnType<typeof fakeCoinGecko>;
 let log: ReturnType<typeof captureLogger>;
 let app: ReturnType<typeof createApp>;
+/** Shares their area and opened the map, so the map is open to them. */
+let viewer: string;
 let mintInfo: MintInfo | null;
 let jup: ReturnType<typeof fakeJupiter>;
 let kinds: (HolderKind | 'down')[];
@@ -128,10 +130,16 @@ beforeEach(async () => {
     jwtSecret: SECRET,
     now: () => clock,
   });
+  viewer = await seedViewer(db, nowSec());
 });
 
+/** Asks as someone who may see the map, unless the headers say who asks. */
 const get = async (query = '', mint = BONK, headers: Record<string, string> = {}) => {
-  const res = await app.request(`/v1/token/${mint}${query}`, { headers });
+  if (!('authorization' in headers) && !('anon' in headers)) {
+    headers = { ...headers, ...(await viewerHeaders(db, viewer, SECRET, Math.floor(clock / 1000))) };
+  }
+  const { anon: _anon, ...sent } = headers;
+  const res = await app.request(`/v1/token/${mint}${query}`, { headers: sent });
   const text = await res.text();
   return { status: res.status, text, body: JSON.parse(text) };
 };
@@ -387,7 +395,7 @@ describe('GET /v1/token/:mint', () => {
 
   it('agrees with the heat list, trend included', async () => {
     await people(7, HOME, HOUR);
-    const heat = await (await app.request(`/v1/heat?scope=near&cell=${HOME}`)).json() as any;
+    const heat = await (await app.request(`/v1/heat?scope=near&cell=${HOME}`, { headers: await viewerHeaders(db, viewer, SECRET, Math.floor(clock / 1000)) })).json() as any;
     const { local } = (await get(`?cell=${HOME}`)).body;
     expect(local).toEqual({ buyers: heat.hot[0].buyers, trend: heat.hot[0].trend, area: heat.area });
     expect(local).toEqual({ buyers: 7, trend: 'Heating up', area: 'near' });
@@ -395,7 +403,7 @@ describe('GET /v1/token/:mint', () => {
   });
 
   it('shares the read limit with the heat routes', async () => {
-    const ip = { 'x-real-ip': '1.2.3.4' };
+    const ip = { 'x-real-ip': '1.2.3.4', anon: '1' };
     for (let i = 0; i < 30; i++) {
       expect((await get('', BONK, ip)).status).toBe(200);
       expect((await app.request('/v1/heat?scope=all', { headers: ip })).status).toBe(200);

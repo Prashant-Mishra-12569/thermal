@@ -24,6 +24,7 @@ import { loadSample, type Sample } from '../db/pulse.js';
 import { loadRoomPeople, type RoomPeople } from '../db/rooms.js';
 import { listSells } from '../db/sells.js';
 import { listBuys } from '../db/trades.js';
+import type { MapLock } from '../db/map.js';
 import type { Db } from '../db/types.js';
 import { isInsideDisk, nestedBlocks, toBlocks, type Block, type Located } from '../lib/blocks.js';
 import { TtlCache } from '../lib/cache.js';
@@ -44,7 +45,7 @@ const NEAR_RINGS = 2;
 const ENOUGH_CHECKED = 0.9;
 /** Thermal's own people fill "All Seekers" as soon as they have this many tokens to show. */
 const ENOUGH_HOT = 5;
-const PRESENCE_TTL = 24 * 3600;
+export const PRESENCE_TTL = 24 * 3600;
 /** Window edges move in steps, so watching a count drop does not give the exact time of a buy. */
 const CLOCK_STEP = 600;
 /** Shortest first, as nestedBlocks needs. */
@@ -86,6 +87,8 @@ export interface HeatResult {
   area: 'near' | 'region' | 'all' | 'room';
   /** Unix seconds. For the sample: when trades were last read. */
   updatedAt: number;
+  /** Only people who share their area see the map. When set, `cells` and the nearby list are empty. */
+  locked?: { reason: MapLock; until: number | null };
 }
 
 export function zoomToResolution(zoom: number): CellResolution {

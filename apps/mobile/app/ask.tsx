@@ -7,7 +7,7 @@ import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import type { AskedCoin } from '@/src/api/schemas'
 import { Banner, Button, Chevron, Screen, TokenIcon } from '@/src/components'
 import { copy } from '@/src/copy/strings'
-import { People } from '@/src/crowd/people'
+import { MOST, People } from '@/src/crowd/people'
 import { crowdLine } from '@/src/crowd/words'
 import { BackButton } from '@/src/nav/back-button'
 import { api } from '@/src/services'
@@ -75,7 +75,7 @@ export default function Ask() {
       {waiting ? (
         <View accessibilityLiveRegion="polite" style={styles.waiting}>
           <Text style={styles.lead}>{copy.ask.asking}</Text>
-          <People asking gone={0} holding={0} seed="ask" size={150} />
+          <People asking gone={0} holding={0} seed="ask" size={MOST} />
         </View>
       ) : (
         <>

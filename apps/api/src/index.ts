@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { describeConfig, loadConfig } from './config.js';
+import { finishGhosts } from './db/map.js';
 import { deleteExpiredNonces } from './db/nonces.js';
 import { migrate } from './db/migrate.js';
 import { createPostgresDb } from './db/postgres.js';
@@ -96,6 +97,8 @@ if (db) {
 const nowSec = () => Math.floor(Date.now() / 1000);
 if (db) {
   scheduler.register('nonce-cleanup', 60 * 60 * 1000, () => deleteExpiredNonces(db, nowSec()));
+  // Ghost mode asked for while counted starts within a minute of the 24 hours ending.
+  scheduler.register('ghosts', 60 * 1000, () => finishGhosts(db, nowSec()));
   scheduler.register('retention', 15 * 60 * 1000, () => deleteOldData(db, nowSec()), { runOnStart: true });
 }
 // Also at start, so a deploy does not leave a gap.

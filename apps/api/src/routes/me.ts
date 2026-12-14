@@ -53,7 +53,7 @@ export function meRoutes(opts: MeDeps): Hono<AuthEnv> {
 
   app.patch('/me', async (c) => {
     const patch = await parseBody(c, patchBody);
-    return c.json({ me: await toMe(await updateUser(db, c.var.wallet, patch), rooms) });
+    return c.json({ me: await toMe(await updateUser(db, c.var.wallet, patch, Math.floor(opts.now() / 1000)), rooms) });
   });
 
   app.delete('/me', async (c) => {

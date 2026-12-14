@@ -5,6 +5,7 @@ import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { DEFAULT_APP_DOMAIN } from './config.js';
+import { getMapAccess } from './db/map.js';
 import { shortAddress } from './lib/address.js';
 import { ApiError, codeForStatus, errorBody } from './lib/errors.js';
 import { consoleLogger, errorFields, type Logger } from './lib/logger.js';
@@ -12,6 +13,7 @@ import { readAccess } from './lib/read.js';
 import { authRoutes, type AuthDeps } from './routes/auth.js';
 import { crowdRoutes } from './routes/crowd.js';
 import { heatRoutes } from './routes/heat.js';
+import { mapRoutes } from './routes/map.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
 import { presenceRoutes } from './routes/presence.js';
@@ -22,7 +24,7 @@ import { createAsk } from './services/ask.js';
 import type { ChainService } from './services/chain.js';
 import type { CoinGeckoService } from './services/coingecko.js';
 import { createCoins, type CoinsService } from './services/coins.js';
-import { createHeat } from './services/heat.js';
+import { createHeat, PRESENCE_TTL } from './services/heat.js';
 import type { JupiterService } from './services/jupiter.js';
 import type { MarketService } from './services/market.js';
 import { createPayPrices } from './services/pay.js';
@@ -99,6 +101,11 @@ export function createApp(deps: AppDeps = {}): Hono {
     const rooms = createRooms({ db, appDomain, now, onJoin: onCheckIn });
     app.route('/v1', roomRoutes({ rooms, jwtSecret, now }));
     app.route('/v1', meRoutes({ db, rooms, jwtSecret, now }));
+    app.route('/v1', mapRoutes({ db, jwtSecret, now }));
+    const access = (wallet: string | undefined) => {
+      const t = Math.floor(now() / 1000);
+      return getMapAccess(db, wallet, t, t - PRESENCE_TTL);
+    };
     const { market, trade } = deps;
     let coins: CoinsService | null = null;
     // A buy changes what the wallet owns, so My coins reads it afresh.
@@ -109,14 +116,14 @@ export function createApp(deps: AppDeps = {}): Hono {
     if (market) {
       const read = readAccess(jwtSecret, now);
       const heat = createHeat({ db, market, now });
-      app.route('/v1', heatRoutes({ heat, market, rooms, read }));
+      app.route('/v1', heatRoutes({ heat, market, rooms, read, access, now }));
       // Both need more of CoinGecko than wallet trades.
       if (trade) {
         const ask = createAsk({ db, coingecko: trade.coingecko, market, heat, logger: log, now, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
         coins = createCoins({ db, coingecko: trade.coingecko, market, heat, chain: trade.chain, now });
         app.route('/v1', crowdRoutes({ ask, coins, heat, read, jwtSecret, now }));
       }
-      if (trade) app.route('/v1', tokenRoutes({ tokens: createTokens({ ...trade, market, heat, now }), read }));
+      if (trade) app.route('/v1', tokenRoutes({ tokens: createTokens({ ...trade, market, heat, now }), read, access }));
     }
     if (trade) {
       const prices = createPayPrices({ coingecko: trade.coingecko, now });

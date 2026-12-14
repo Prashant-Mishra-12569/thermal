@@ -22,7 +22,7 @@ const STEP_X = (R * 2 + GAP) * HEX_RATIO
 const STEP_Y = (R * 2 + GAP) * 0.75
 /** The lit places come in this many small groups, one after the other. */
 const GROUPS = 6
-export const MOST = 150
+export const MOST = 250
 
 type Place = { x: number; y: number }
 const placeAt = (i: number): Place => {

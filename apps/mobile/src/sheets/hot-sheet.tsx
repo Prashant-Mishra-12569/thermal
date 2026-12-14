@@ -24,6 +24,7 @@ import { colors, elevation, motion, radius, screenPadding, spacing, touch } from
 import { typography } from '@/src/theme/typography'
 import { AreaView } from './area-view'
 import { FirstThree } from './first-three'
+import { MapLock } from './map-lock'
 import { WindowPicker } from './window-picker'
 
 const HALF = 1
@@ -48,11 +49,16 @@ export interface HotSheetProps {
   onNext: () => void
   /** Kept up to date with where the sheet is, for what rides on it. */
   sheetTop: SharedValue<number>
+  /** Asking the server to open the map near the user. */
+  opening?: boolean
+  /** The user read that opening the map counts their buys, and wants to see it. */
+  onAgree?: () => void
 }
 
 export function HotSheet(props: HotSheetProps) {
   const { heat, loading, error, failedAt, onRetry, trending, elsewhere, offline, selected, onBack, onNext, sheetTop } =
     props
+  const { opening = false, onAgree = () => undefined } = props
   const router = useRouter()
   const { scope, setScope, window, area, session, room, alerts } = useApp()
   const sheet = useRef<BottomSheet>(null)
@@ -63,6 +69,9 @@ export function HotSheet(props: HotSheetProps) {
   const sample = heat?.source === 'seeker-sample'
   const { sample: sampleWords } = copy.heat
   const inRoom = scope === 'room' && room !== null
+  // Share to see: nothing near the user is shown until they count there too.
+  const locked = !inRoom ? heat?.locked : undefined
+  const lockedNear = scope === 'near' ? locked : undefined
   const others = quiet && elsewhere?.hot.length ? elsewhere : undefined
   const rows: Omit<TokenRowProps, 'onPress'>[] = others
     ? tokenRows(others)
@@ -132,6 +141,7 @@ export function HotSheet(props: HotSheetProps) {
                 </View>
                 <Text style={styles.subtitle}>{subtitle}</Text>
                 {sample ? <Text style={styles.subtitle}>{sampleWords.note}</Text> : null}
+                {locked && scope === 'all' ? <Text style={styles.subtitle}>{copy.heat.lock.places}</Text> : null}
                 {old ? (
                   <Text style={styles.subtitle}>{copy.common.updated(timeAgo(now / 1000, heat.updatedAt))}</Text>
                 ) : null}
@@ -167,8 +177,12 @@ export function HotSheet(props: HotSheetProps) {
                   tone="caution"
                 />
               ) : null}
-              {quiet ? <FirstThree body={empty.body} title={empty.title} /> : null}
-              {inRoom ? (
+              {lockedNear ? (
+                <MapLock locked={lockedNear} onAgree={onAgree} opening={opening} />
+              ) : quiet ? (
+                <FirstThree body={empty.body} title={empty.title} />
+              ) : null}
+              {lockedNear ? null : inRoom ? (
                 <Button label={copy.rooms.invite} onPress={() => router.push('/room')} variant="secondary" />
               ) : area?.source !== 'shared' ? (
                 <Nudge {...copy.heat.nudge.area} onPress={() => router.push('/location')} />

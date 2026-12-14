@@ -6,6 +6,7 @@ import {
   coinsSchema,
   executeSchema,
   heatSchema,
+  mapAccessSchema,
   meSchema,
   movesSchema,
   nonceResponseSchema,
@@ -20,6 +21,7 @@ import {
   type Balances,
   type ExecuteResult,
   type Heat,
+  type MapAccess,
   type HeatQuery,
   type HeatWindow,
   type Me,
@@ -51,6 +53,10 @@ export interface ApiClient {
   /** Shares the rough area. The exact position never gets here. */
   checkIn(cell: string): Promise<void>
   heat(query: HeatQuery): Promise<Heat>
+  map: {
+    /** Opens the nearby map. From then on the user's buys count in their area for 24 hours. */
+    open(): Promise<MapAccess>
+  }
   trending(): Promise<Trending>
   rooms: {
     /** Makes a room and joins it. */
@@ -181,6 +187,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       if (cell) query.push(`cell=${cell}`)
       if (room) query.push(`room=${room}`)
       return request('GET', `/heat?${query.join('&')}`, { schema: heatSchema, auth: 'optional' })
+    },
+    map: {
+      open: () => request('POST', '/map/open', { schema: mapAccessSchema, auth: true }),
     },
     rooms: {
       create: async (body) => (await request('POST', '/rooms', { schema: roomResponseSchema, body, auth: true })).room,

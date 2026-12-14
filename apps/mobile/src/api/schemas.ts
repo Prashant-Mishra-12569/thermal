@@ -82,6 +82,25 @@ export const heatSchema = z.object({
   source: z.enum(['community', 'seeker-sample']).optional(),
   /** Wallets in the sample. */
   sampleSize: z.number().optional(),
+  /**
+   * The nearby map is closed to this user: nothing nearby and no places are in the answer. Missing when it is open,
+   * and on older servers.
+   */
+  locked: z
+    .object({
+      reason: z.enum(['share', 'notice', 'paused']),
+      /** Unix seconds when it opens again, for 'paused'. */
+      until: z.number().nullable(),
+    })
+    .optional(),
+})
+
+/** Whether the user may see what is bought near them. Opening it counts their buys there for 24 hours. */
+export const mapAccessSchema = z.object({
+  open: z.boolean(),
+  reason: z.enum(['share', 'notice', 'paused']).optional(),
+  /** Unix seconds: when the 24 hours end, or when a paused map opens again. */
+  until: z.number().nullable(),
 })
 
 export const trendingSchema = z.object({
@@ -214,6 +233,8 @@ export const executeSchema = z.object({
 
 export type Tier = z.infer<typeof tierSchema>
 export type Heat = z.infer<typeof heatSchema>
+export type MapLock = NonNullable<Heat['locked']>
+export type MapAccess = z.infer<typeof mapAccessSchema>
 export type HeatCell = Heat['cells'][number]
 export type HotToken = Heat['hot'][number]
 export type Trending = z.infer<typeof trendingSchema>

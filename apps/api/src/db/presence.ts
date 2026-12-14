@@ -4,14 +4,14 @@ import type { FunderKind } from '../services/people.js';
 import type { Db } from './types.js';
 
 /**
- * Store a check-in and mark the user active. False when the user is a ghost or does not exist.
+ * Store a check-in and mark the user active. False when the user is a ghost, or asked to be one, or does not exist.
  * One statement: updating the user row first locks it, so ghost mode cannot switch on in between.
  */
 export async function checkIn(db: Db, wallet: string, cell: string, nowSec: number): Promise<boolean> {
   const { r6, r5, r4 } = parentCells(cell);
   const rows = await db.query(
     `WITH active AS (
-       UPDATE users SET last_active = $6 WHERE wallet = $1 AND ghost = FALSE RETURNING wallet
+       UPDATE users SET last_active = $6 WHERE wallet = $1 AND ghost = FALSE AND ghost_at IS NULL RETURNING wallet
      )
      INSERT INTO presence (wallet, h3_r7, h3_r6, h3_r5, h3_r4, updated_at)
      SELECT wallet, $2, $3, $4, $5, $6 FROM active

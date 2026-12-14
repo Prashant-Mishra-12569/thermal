@@ -1,4 +1,5 @@
 import type { Tier } from '../services/tier.js';
+import { MAP_PASS } from './map.js';
 import { removeFromSample } from './pulse.js';
 import type { Db } from './types.js';
 
@@ -51,7 +52,8 @@ export function isUniqueViolation(err: unknown): boolean {
 
 export async function getUser(db: Db, wallet: string): Promise<UserRow | undefined> {
   const [row] = await db.query<UserRow>(
-    'SELECT wallet, tier, skr_holder, ghost, area_res FROM users WHERE wallet = $1',
+    // Ghost mode asked for while counted is still ghost mode to the user: it only starts counting later.
+    'SELECT wallet, tier, skr_holder, (ghost OR ghost_at IS NOT NULL) AS ghost, area_res FROM users WHERE wallet = $1',
     [wallet],
   );
   return row;
@@ -62,20 +64,28 @@ export interface UserPatch {
   areaRes?: 6 | 7 | undefined;
 }
 
-const PATCH_COLUMNS: Record<keyof UserPatch, string> = {
-  ghost: 'ghost',
-  areaRes: 'area_res',
-};
-
-/** Apply settings. Turning ghost on also removes the user's presence at once. */
-export async function updateUser(db: Db, wallet: string, patch: UserPatch): Promise<UserRow | undefined> {
-  const keys = (Object.keys(PATCH_COLUMNS) as (keyof UserPatch)[]).filter((k) => patch[k] !== undefined);
+/**
+ * Apply settings. Turning ghost on removes the user's presence at once, unless they opened the map in the
+ * last 24 hours: then they keep counting until those 24 hours are over, and the map stays closed to them for
+ * 24 hours. Turning sharing off right after looking gains nothing.
+ */
+export async function updateUser(db: Db, wallet: string, patch: UserPatch, nowSec: number): Promise<UserRow | undefined> {
   return db.transaction(async (tx) => {
-    if (keys.length) {
-      const sets = keys.map((k, i) => `${PATCH_COLUMNS[k]} = $${i + 2}`).join(', ');
-      await tx.query(`UPDATE users SET ${sets} WHERE wallet = $1`, [wallet, ...keys.map((k) => patch[k])]);
+    if (patch.areaRes !== undefined) await tx.query('UPDATE users SET area_res = $2 WHERE wallet = $1', [wallet, patch.areaRes]);
+    if (patch.ghost === false) await tx.query('UPDATE users SET ghost = FALSE, ghost_at = NULL WHERE wallet = $1', [wallet]);
+    if (patch.ghost === true) {
+      const counted = await tx.query(
+        `UPDATE users SET ghost_at = $2, share_off_at = $2
+         WHERE wallet = $1 AND ghost = FALSE AND ghost_at IS NULL AND map_pass_at > $3 RETURNING wallet`,
+        [wallet, nowSec, nowSec - MAP_PASS],
+      );
+      // Still counted where they last shared until the 24 hours are over, so their check-in stays fresh till then.
+      if (counted.length) await tx.query('UPDATE presence SET updated_at = $2 WHERE wallet = $1', [wallet, nowSec]);
+      if (!counted.length) {
+        await tx.query('UPDATE users SET ghost = TRUE WHERE wallet = $1 AND ghost_at IS NULL', [wallet]);
+        await tx.query('DELETE FROM presence p USING users u WHERE p.wallet = $1 AND u.wallet = $1 AND u.ghost = TRUE', [wallet]);
+      }
     }
-    if (patch.ghost) await tx.query('DELETE FROM presence WHERE wallet = $1', [wallet]);
     return getUser(tx, wallet);
   });
 }

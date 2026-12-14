@@ -1,6 +1,7 @@
 import type { Tier } from '@thermal/shared';
 import type { FunderKind } from '../../src/services/people.js';
 import { checkIn } from '../../src/db/presence.js';
+import { signSession } from '../../src/lib/session.js';
 import type { Db } from '../../src/db/types.js';
 import { createWallet } from './wallet.js';
 
@@ -67,3 +68,23 @@ export async function seedSampled(db: Db, now: number, mints: string[] = [], ago
 export const clearAll = (db: Db) =>
   db.exec('DELETE FROM users; DELETE FROM nonces; DELETE FROM holdings; DELETE FROM rooms;' +
       'DELETE FROM pulse_wallets; DELETE FROM pulse_budget; DELETE FROM pulse_opt_outs;');
+
+/** Far from every place the tests use. */
+export const VIEWER_CELL = '87e6c9b2cffffff';
+
+/**
+ * Someone who shares their area and opened the map, so they may see it. An explorer far away: they never
+ * change any count. Returns the wallet.
+ */
+export async function seedViewer(db: Db, nowSec: number): Promise<string> {
+  const wallet = await seedUser(db, { tier: 'explorer', seenAt: nowSec, cell: VIEWER_CELL });
+  await db.query('UPDATE users SET map_pass_at = $2 WHERE wallet = $1', [wallet, nowSec]);
+  return wallet;
+}
+
+/** Headers for the viewer, freshly checked in, with the map opened just now. */
+export async function viewerHeaders(db: Db, wallet: string, secret: string, nowSec: number): Promise<Record<string, string>> {
+  await checkIn(db, wallet, VIEWER_CELL, nowSec);
+  await db.query('UPDATE users SET map_pass_at = $2 WHERE wallet = $1', [wallet, nowSec]);
+  return { authorization: `Bearer ${await signSession(secret, wallet, 'explorer', nowSec)}` };
+}

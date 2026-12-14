@@ -117,6 +117,32 @@ export const copy = {
       alerts: { title: 'Get heat alerts', body: 'When people around you buy the same token.' },
     },
     noArea: "Share your rough area to see what's hot nearby.",
+    /** Share to see: only people who count near them see what is bought there. */
+    lock: {
+      share: {
+        title: 'Share your area to see it',
+        body: 'Only people who share their rough area see what is bought near them.',
+      },
+      waiting: 'Finding your rough area…',
+      ghost: {
+        title: 'Ghost mode is on',
+        body: 'Only people who share their rough area see what is bought near them.',
+        action: 'Open settings',
+      },
+      notice: {
+        title: 'Your buys count here too',
+        body: 'Once you open the map, your buys count in your area for the next 24 hours, even if you turn on ghost mode.',
+        action: 'Open the map',
+      },
+      paused: {
+        title: 'The map is closed for now',
+        body: (when: string | null) =>
+          when
+            ? `You turned on ghost mode, so the map near you stays closed until ${when}.`
+            : 'You turned on ghost mode, so the map near you stays closed for 24 hours.',
+      },
+      places: 'Places show on the map once you share your rough area.',
+    },
     elsewhere: 'What Seeker owners are buying',
     elsewhereNote: 'From everywhere, not just near you.',
     footer: 'Heat from verified people. Data by CoinGecko API. On-chain data by GeckoTerminal.',
@@ -204,8 +230,8 @@ export const copy = {
   },
 
   ghost: {
-    on: "You're a ghost 👻 You can still look around, but you're not on the map.",
-    toast: "Ghost mode on. You've left the map.",
+    on: "You're a ghost 👻 You can still look around everywhere. If you opened the map in the last 24 hours, your buys count until those 24 hours end.",
+    toast: 'Ghost mode on. The map near you is closed for now.',
   },
 
   buy: {
@@ -379,7 +405,7 @@ export const copy = {
     placeholder: 'Link, address or $name',
     paste: 'Paste',
     ask: 'Ask them',
-    asking: 'Asking 150 Seeker owners…',
+    asking: 'Asking Seeker owners…',
     nothing: {
       title: 'We found no Solana coin in that.',
       body: 'Try the address of the coin, or a link from pump.fun, DexScreener, Jupiter or GeckoTerminal.',
@@ -481,7 +507,8 @@ export const copy = {
     title: 'Settings',
     open: 'Open settings',
     ghost: 'Ghost mode',
-    ghostBody: 'Leave the map at once. You can still look around.',
+    ghostBody:
+      'Leave the map. If you opened the map in the last 24 hours, your buys still count until those 24 hours end, and the map stays closed to you for 24 hours.',
     signedOut: "You're looking around without a wallet.",
     disconnect: 'Disconnect wallet',
     deleteData: 'Delete my data',

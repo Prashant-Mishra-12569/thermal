@@ -12,7 +12,7 @@ With a CoinGecko safety check in plain words, and a buy you sign in your own wal
 <p align="center">
 <a href="https://github.com/Prashant-Mishra-12569/thermal/actions/workflows/ci.yml"><img src="https://github.com/Prashant-Mishra-12569/thermal/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://github.com/Prashant-Mishra-12569/thermal/releases/latest"><img src="https://img.shields.io/github/v/release/Prashant-Mishra-12569/thermal?color=ff6a3d" alt="release"></a>
-<img src="https://img.shields.io/badge/tests-849-1f9d6b" alt="849 tests">
+<img src="https://img.shields.io/badge/tests-864-1f9d6b" alt="864 tests">
 <img src="https://img.shields.io/badge/Android-7%2B-15120f" alt="Android 7 or newer">
 <img src="https://img.shields.io/badge/Solana-mainnet-e8336b" alt="Solana mainnet">
 <img src="https://img.shields.io/badge/license-MIT-6b645c" alt="MIT">
@@ -60,8 +60,8 @@ Crypto feeds show what people *say*. Thermal shows what verified people around y
 No Seeker and no funds needed. This path was tested from a clean install on an Android 15 emulator.
 
 1. Install [`thermal.apk`](https://github.com/Prashant-Mishra-12569/thermal/releases/latest/download/thermal.apk) on a phone, or [`thermal-emulator.apk`](https://github.com/Prashant-Mishra-12569/thermal/releases/latest/download/thermal-emulator.apk) on an x86_64 emulator. You also need Phantom, Solflare or the Fake Wallet: `npx solana-mobile@latest device install fakewallet`.
-2. Share your rough area, or pick a city. Connect the wallet: **one approval connects and signs you in.**
-3. Open **All Seekers**. While Thermal is young, this list shows the public trades of 150 randomly sampled Seeker owners, live from CoinGecko and labelled as a sample.
+2. Share your rough area, or pick a city. Connect the wallet: **one approval connects and signs you in.** With your area shared, tap **Open the map** to see what is bought near you: from then on your buys count there for 24 hours.
+3. Open **All Seekers**. While Thermal is young, this list shows the public trades of 250 randomly sampled Seeker owners, live from CoinGecko and labelled as a sample.
 4. Tap **Ask about a coin** and paste any link, or type `SKR`: three coins use that name, and the one real people bought is on top. Outside the app, use **Share** on a post, or select text and choose **Ask the Seekers**.
 5. Tap a token and read its hexagon, then **Buy** for a live Jupiter quote. An empty wallet is told exactly what is missing.
 6. Tap **+ Room** and start one. In Settings, turn on alerts and open **Home screen widgets** to pick one.
@@ -88,7 +88,7 @@ CoinGecko is the engine. Without it there is no heat, no safety check and no pri
 
 | Endpoint | What it powers | Where in code |
 |---|---|---|
-| `/onchain/networks/solana/wallets/{address}/trades` | **The heat:** what each verified wallet bought. Also the "Verified wallet" check at sign-in, and **"What Seeker owners are buying":** 150 random Genesis Token holders, found on chain and read every 45 minutes | [ingest.ts](apps/api/src/jobs/ingest.ts), [pulse.ts](apps/api/src/jobs/pulse.ts), [tier.ts](apps/api/src/services/tier.ts), [buys.ts](packages/shared/src/buys.ts) |
+| `/onchain/networks/solana/wallets/{address}/trades` | **The heat:** what each verified wallet bought. Also the "Verified wallet" check at sign-in, and **"What Seeker owners are buying":** 250 random Genesis Token holders, found on chain and read every 45 minutes | [ingest.ts](apps/api/src/jobs/ingest.ts), [pulse.ts](apps/api/src/jobs/pulse.ts), [tier.ts](apps/api/src/services/tier.ts), [buys.ts](packages/shared/src/buys.ts) |
 | `/onchain/wallets/{address}/balances` | **"Still holding":** what buyers have left, compared with what they bought. And **My coins** | [holdings.ts](apps/api/src/jobs/holdings.ts), [coins.ts](apps/api/src/services/coins.ts) |
 | `/onchain/wallets/{address}/pnl` | What you paid for a coin, next to what the crowd paid | [coins.ts](apps/api/src/services/coins.ts) |
 | `/onchain/search/pools` | Ask: every coin that uses a name | [ask.ts](apps/api/src/services/ask.ts) |
@@ -142,7 +142,7 @@ flowchart TB
   D & E & G --> T["The coin"]
   F -- token --> T
   H --> R["Order by real buyers, then CoinGecko<br/>listing, and only then volume"] --> T
-  T --> X["X of 150 bought it, Y still have it,<br/>Z sold today, and the safety check"]
+  T --> X["X of 250 bought it, Y still have it,<br/>Z sold today, and the safety check"]
 ```
 
 ### What we learned from the data
@@ -224,7 +224,9 @@ A wallet needs one of these checks to count, and only its strongest one counts: 
 
 **Faking a glow.** A place or a token lights up with at least three people *and* a total weight of 2, where all newcomers together add at most 1. Three Seeker owners are enough, and so are two traders and one Seeker owner, or one Seeker owner and four newcomers. Three traders are not, and newcomers alone never are, however many: [blocks.ts](apps/api/src/lib/blocks.ts), [heat.ts](packages/shared/src/heat.ts).
 
-**What this does not stop.** Someone who withdraws to each of their wallets separately from an exchange, and trades with every one of them for a month, still counts once per wallet. Only the Genesis Token, one per Seeker phone, makes that expensive. That is why a Seeker owner weighs most.
+**Share to see.** Only people who share their rough area see what is bought near them and where it glows on the map. Everyone else, including anyone who only picks a city, sees what Seeker owners buy everywhere, without places. The first time, the app says it plainly: once you open the map, your buys count in your area for the next 24 hours. Turning on ghost mode does not end that early. It closes the map at once and keeps it closed for 24 hours, so nobody can look, hide, and buy the same coin unseen. The server checks all of this on every request, not the app: [map.ts](apps/api/src/db/map.ts), [routes/heat.ts](apps/api/src/routes/heat.ts).
+
+**What this does not stop.** Someone who withdraws to each of their wallets separately from an exchange, and trades with every one of them for a month, still counts once per wallet. Only the Genesis Token, one per Seeker phone, makes that expensive. That is why a Seeker owner weighs most. Someone can also look with one wallet and buy with another, or delete their data after looking, since deleting really deletes.
 
 ### Buy: the wallet signs, the server cannot change it
 
@@ -290,8 +292,8 @@ The app holds no keys. Its only setting is the API address.
 
 | Part | What | Size |
 |---|---|---|
-| [apps/mobile](apps/mobile) | The Android app. Native, from the official Solana Mobile template | 371 tests |
-| [apps/api](apps/api) | The server. No framework beyond Hono, plain SQL migrations | 366 tests |
+| [apps/mobile](apps/mobile) | The Android app. Native, from the official Solana Mobile template | 377 tests |
+| [apps/api](apps/api) | The server. No framework beyond Hono, plain SQL migrations | 375 tests |
 | [packages/shared](packages/shared) | Pure logic used by both: heat, k-anonymity, safety rules, net buys and sells, clues in a text | 112 tests |
 | [apps/site](apps/site) | The website. No build step, no tracker, strict content policy | |
 
@@ -305,7 +307,7 @@ The app holds no keys. Its only setting is the API address.
 - **Alerts and the widget are worked out on the phone.** The server never learns who wants them.
 - **A shared message stays yours.** The phone picks out coin addresses, links and names, and sends only those: [ask.ts](packages/shared/src/ask.ts).
 - **Your own coins are looked at and forgotten.** They are kept in memory for five minutes and never stored.
-- **Ghost mode** takes you off the map, and **Delete my data** removes everything stored about you.
+- **Ghost mode** takes you off the map. If you opened the map near you in the last 24 hours, your buys keep counting in your last area until those 24 hours end. **Delete my data** removes everything stored about you at once.
 
 ```mermaid
 flowchart LR
@@ -339,7 +341,8 @@ Base URL: `https://thermal-api-production-898c0ea1.up.railway.app/v1`. Errors ar
 |---|---|---|
 | `GET /health` | | Status |
 | `POST /auth/nonce`, `POST /auth/verify` | | Sign In With Solana |
-| `GET /heat?scope=near\|all\|room&window=1h\|24h\|7d` | for rooms | Hexagons and hot tokens |
+| `GET /heat?scope=near\|all\|room&window=1h\|24h\|7d` | for nearby and rooms | Hexagons and hot tokens. Without an open map: no places and nothing nearby, with `locked` saying why |
+| `GET /map/access`, `POST /map/open` | yes | Share to see: opening counts your buys in your area for 24 hours |
 | `GET /heat/top?cell=` | | Three hottest near a hexagon |
 | `GET /token/{mint}` | | Price, chart, local buyers, safety |
 | `GET /trending` | | Trending pools on Solana |
@@ -407,12 +410,12 @@ EXPO_PUBLIC_API_URL=https://thermal-api-production-898c0ea1.up.railway.app
 
 ## Tests
 
-849 automated tests run on every push, together with type checks and a scan for leaked secrets.
+864 automated tests run on every push, together with type checks and a scan for leaked secrets.
 
 ```bash
 cd packages/shared && npm install && npm test   # 112: heat, k-anonymity, safety rules, net buys, clues
-cd apps/api && npm test                         # 366: every route against a real Postgres (PGlite)
-cd apps/mobile && npm test                      # 371: screens, wallet and buy flows, asking, map, widgets, alerts
+cd apps/api && npm test                         # 375: every route against a real Postgres (PGlite)
+cd apps/mobile && npm test                      # 377: screens, wallet and buy flows, asking, map, widgets, alerts
 ```
 
 On Windows, start the tests from a path with a capital drive letter (`C:\`), or Vitest loads itself twice.

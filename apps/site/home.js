@@ -180,7 +180,7 @@ function showCrowd(crowd, symbol) {
   note.textContent = buyers
     ? `One hexagon for each owner we asked. The warm ones bought ${symbol}.`
     : 'One hexagon for each owner we asked. We never show groups of 1 or 2, so this can also be nobody.'
-  drawPeople(Math.min(size, 150), kept, (buyers ?? 0) - kept, symbol)
+  drawPeople(Math.min(size, 250), kept, (buyers ?? 0) - kept, symbol)
 }
 
 let wanted = null
@@ -195,8 +195,8 @@ async function pick(mint, scroll = false) {
   $('#verdict-body').textContent = 'Selling $10 on paper, reading the token on chain, counting its owners.'
   $('#reasons').replaceChildren()
   setSides([])
-  showCrowd({ size: 150, buyers: 0 }, name)
-  $('#crowd').textContent = 'Asking 150 Seeker owners…'
+  showCrowd({ size: 250, buyers: 0 }, name)
+  $('#crowd').textContent = 'Asking Seeker owners…'
   $('#people-note').textContent = ''
   try {
     const { safety, token, crowd } = await fetchJson(`/token/${encodeURIComponent(mint)}`)

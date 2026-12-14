@@ -66,6 +66,8 @@ export default function Settings() {
   const toggleGhost = (next: boolean) =>
     run(async () => {
       if ((await save({ ghost: next })).ghost) setNotice(copy.ghost.toast)
+      // Ghost mode closes the map near the user, and turning it off may open it.
+      void queryClient.invalidateQueries({ queryKey: ['heat'] })
     })
 
   const pickAreaRes = (next: 6 | 7) => run(async () => void (await save({ areaRes: next })))

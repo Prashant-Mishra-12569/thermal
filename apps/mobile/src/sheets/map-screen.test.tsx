@@ -20,7 +20,7 @@ vi.mock('expo-haptics', () => ({ selectionAsync: async () => undefined }))
 vi.mock('@/src/heat/use-check-in', () => ({ useCheckIn: () => undefined }))
 const nav = vi.hoisted(() => ({ router: { push: vi.fn() }, focused: true }))
 vi.mock('expo-router', () => ({ useRouter: () => nav.router, useIsFocused: () => nav.focused }))
-const fake = vi.hoisted(() => ({ heat: vi.fn(), trending: vi.fn() }))
+const fake = vi.hoisted(() => ({ heat: vi.fn(), trending: vi.fn(), map: { open: vi.fn() } }))
 vi.mock('@/src/services', () => ({ api: fake }))
 
 const NOW = 1_800_000_000
@@ -80,6 +80,8 @@ beforeEach(() => {
     area: { source: 'shared', cell: HOME },
     scope: 'near',
     window: '24h',
+    ghost: false,
+    mapAgreed: false,
   })
   useSaved.setState({ heat: [], tokens: [], trending: null })
   fake.heat.mockResolvedValue(HEAT)
@@ -328,6 +330,78 @@ describe('saved data and no network', () => {
     await act(async () => answer(HEAT))
     await settle()
     expect(useSaved.getState().heat).toEqual([])
+  })
+})
+
+describe('share to see', () => {
+  const LOCKED = (reason: 'share' | 'notice' | 'paused', until: number | null = null): Heat => ({
+    ...HEAT,
+    cells: [],
+    hot: [],
+    people: null,
+    locked: { reason, until },
+  })
+  beforeEach(() => fake.map.open.mockResolvedValue({ open: true, until: NOW + 86_400 }))
+
+  it('says that buys count before the map opens, and opens it on a tap', async () => {
+    fake.heat.mockResolvedValue(LOCKED('notice'))
+    const { screen } = await open()
+    expect(screen.getByText(copy.heat.lock.notice.body)).toBeTruthy()
+    expect(screen.queryByText('JUP')).toBeNull()
+    expect(fake.map.open).not.toHaveBeenCalled()
+    fake.heat.mockResolvedValue(HEAT)
+    await act(async () => fireEvent.press(screen.getByText(copy.heat.lock.notice.action)))
+    await settle()
+    expect(useApp.getState().mapAgreed).toBe(true)
+    expect(fake.map.open).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('JUP')).toBeTruthy()
+    expect(screen.queryByText(copy.heat.lock.notice.body)).toBeNull()
+  })
+
+  it('opens again by itself once the user agreed', async () => {
+    useApp.setState({ mapAgreed: true })
+    fake.heat.mockResolvedValueOnce(LOCKED('notice')).mockResolvedValue(HEAT)
+    const { screen } = await open()
+    await settle()
+    expect(fake.map.open).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('JUP')).toBeTruthy()
+  })
+
+  it('stays closed after ghost mode, and says until when', async () => {
+    useApp.setState({ mapAgreed: true })
+    fake.heat.mockResolvedValue(LOCKED('paused', NOW + 3600))
+    const { screen } = await open()
+    expect(screen.getByText(copy.heat.lock.paused.title)).toBeTruthy()
+    expect(screen.getByText(/stays closed until today at/)).toBeTruthy()
+    expect(fake.map.open).not.toHaveBeenCalled()
+  })
+
+  it('shows the one step that opens it', async () => {
+    useApp.setState({ ghost: true })
+    fake.heat.mockResolvedValue(LOCKED('share'))
+    const { screen } = await open()
+    expect(screen.getByText(copy.heat.lock.ghost.title)).toBeTruthy()
+    fireEvent.press(screen.getByText(copy.heat.lock.ghost.action))
+    expect(nav.router.push).toHaveBeenCalledWith('/settings')
+    expect(fake.map.open).not.toHaveBeenCalled()
+  })
+
+  it('asks someone who is not signed in to connect first', async () => {
+    useApp.setState({ session: null })
+    fake.heat.mockResolvedValue(LOCKED('share'))
+    const { screen } = await open()
+    expect(screen.getByText(copy.heat.lock.share.title)).toBeTruthy()
+    expect(screen.getByText(copy.heat.nudge.wallet.title)).toBeTruthy()
+    expect(fake.map.open).not.toHaveBeenCalled()
+  })
+
+  it('still shows what Seeker owners buy everywhere, without places', async () => {
+    useApp.setState({ scope: 'all' })
+    fake.heat.mockResolvedValue({ ...SAMPLE, locked: { reason: 'share', until: null } })
+    const { screen, drawn } = await open()
+    expect(screen.getByText('JUP')).toBeTruthy()
+    expect(screen.getByText(copy.heat.lock.places)).toBeTruthy()
+    expect(drawn()).toBe(0)
   })
 })
 

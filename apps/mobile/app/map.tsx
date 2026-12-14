@@ -9,6 +9,7 @@ import { copy } from '@/src/copy/strings'
 import { byHeat } from '@/src/heat/area'
 import { useCheckIn } from '@/src/heat/use-check-in'
 import { useHeat, useTrending } from '@/src/heat/use-heat'
+import { useMapPass } from '@/src/heat/use-map-pass'
 import { HeatMap, HOME_ZOOM, type HeatMapHandle } from '@/src/map/heat-map'
 import { zoomStep } from '@/src/map/hexes'
 import { CoinsIcon } from '@/src/crowd/coins-icon'
@@ -47,6 +48,8 @@ export default function MapScreen() {
     room: room?.id,
     zoom: chosen?.zoom ?? zoom,
   })
+  // Share to see: opens the map near the user once they agreed to count there.
+  const pass = useMapPass(scope === 'room' ? undefined : heat?.locked)
   // Quiet here? Then show what is hot elsewhere: Seeker owners first, all of Solana if even they are quiet.
   const quiet = heat !== undefined && heat.hot.length === 0
   const { heat: elsewhere } = useHeat({ scope: 'all', window, zoom: ANY_ZOOM }, { on: quiet && scope !== 'all' })
@@ -148,6 +151,8 @@ export default function MapScreen() {
         heat={heat}
         loading={loading}
         offline={offline}
+        onAgree={pass.agree}
+        opening={pass.opening}
         onBack={() => choose(null)}
         onNext={next}
         onRetry={retry}
