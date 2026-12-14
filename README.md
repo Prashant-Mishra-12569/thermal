@@ -12,7 +12,7 @@ With a CoinGecko safety check in plain words, and a buy you sign in your own wal
 <p align="center">
 <a href="https://github.com/Prashant-Mishra-12569/thermal/actions/workflows/ci.yml"><img src="https://github.com/Prashant-Mishra-12569/thermal/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://github.com/Prashant-Mishra-12569/thermal/releases/latest"><img src="https://img.shields.io/github/v/release/Prashant-Mishra-12569/thermal?color=ff6a3d" alt="release"></a>
-<img src="https://img.shields.io/badge/tests-790-1f9d6b" alt="790 tests">
+<img src="https://img.shields.io/badge/tests-849-1f9d6b" alt="849 tests">
 <img src="https://img.shields.io/badge/Android-7%2B-15120f" alt="Android 7 or newer">
 <img src="https://img.shields.io/badge/Solana-mainnet-e8336b" alt="Solana mainnet">
 <img src="https://img.shields.io/badge/license-MIT-6b645c" alt="MIT">
@@ -211,13 +211,20 @@ sequenceDiagram
 
 Wallets without `signIn` fall back to signing the same text as a message.
 
-| Tier | How | Weight |
+| Check | How | Weight |
 |---|---|---|
 | Verified Seeker | Holds a Seeker Genesis Token no other Thermal wallet has used | 1.0 |
 | Verified wallet | At least 3 trades of $5 or more in the last 30 days, spread over a week | 0.5 |
+| Newcomer | A new wallet whose first SOL came from an exchange | 0.25 |
 | Explorer | Anyone else. Sees everything, adds no heat | 0 |
 
-**Faking a glow.** A place or a token lights up with at least three people *and* a total weight of 2. Three Seeker owners are enough, and so are two wallets and one Seeker owner. Three cheap wallets are not, and wallets made this afternoon do not count at all: [blocks.ts](apps/api/src/lib/blocks.ts), [tier.ts](apps/api/src/services/tier.ts).
+A wallet needs one of these checks to count, and only its strongest one counts: the weights are never added up.
+
+**One person, one count.** After sign-in the server looks up, on Solana, who sent the wallet its first SOL. An address with 1,000 or more transactions in the last 24 hours is treated as an exchange. Wallets whose first SOL came from the same personal wallet, or where one sent another its first SOL, count as one person, as strong as the best wallet among them. Ten wallets filled from one wallet are one person, not ten: [people.ts](apps/api/src/services/people.ts), [funding.ts](apps/api/src/services/funding.ts).
+
+**Faking a glow.** A place or a token lights up with at least three people *and* a total weight of 2, where all newcomers together add at most 1. Three Seeker owners are enough, and so are two traders and one Seeker owner, or one Seeker owner and four newcomers. Three traders are not, and newcomers alone never are, however many: [blocks.ts](apps/api/src/lib/blocks.ts), [heat.ts](packages/shared/src/heat.ts).
+
+**What this does not stop.** Someone who withdraws to each of their wallets separately from an exchange, and trades with every one of them for a month, still counts once per wallet. Only the Genesis Token, one per Seeker phone, makes that expensive. That is why a Seeker owner weighs most.
 
 ### Buy: the wallet signs, the server cannot change it
 
@@ -283,9 +290,9 @@ The app holds no keys. Its only setting is the API address.
 
 | Part | What | Size |
 |---|---|---|
-| [apps/mobile](apps/mobile) | The Android app. Native, from the official Solana Mobile template | 362 tests |
-| [apps/api](apps/api) | The server. No framework beyond Hono, plain SQL migrations | 323 tests |
-| [packages/shared](packages/shared) | Pure logic used by both: heat, k-anonymity, safety rules, net buys and sells, clues in a text | 105 tests |
+| [apps/mobile](apps/mobile) | The Android app. Native, from the official Solana Mobile template | 371 tests |
+| [apps/api](apps/api) | The server. No framework beyond Hono, plain SQL migrations | 366 tests |
+| [packages/shared](packages/shared) | Pure logic used by both: heat, k-anonymity, safety rules, net buys and sells, clues in a text | 112 tests |
 | [apps/site](apps/site) | The website. No build step, no tracker, strict content policy | |
 
 ## Privacy by design
@@ -400,12 +407,12 @@ EXPO_PUBLIC_API_URL=https://thermal-api-production-898c0ea1.up.railway.app
 
 ## Tests
 
-790 automated tests run on every push, together with type checks and a scan for leaked secrets.
+849 automated tests run on every push, together with type checks and a scan for leaked secrets.
 
 ```bash
-cd packages/shared && npm install && npm test   # 105: heat, k-anonymity, safety rules, net buys, clues
-cd apps/api && npm test                         # 323: every route against a real Postgres (PGlite)
-cd apps/mobile && npm test                      # 362: screens, wallet and buy flows, asking, map, widgets, alerts
+cd packages/shared && npm install && npm test   # 112: heat, k-anonymity, safety rules, net buys, clues
+cd apps/api && npm test                         # 366: every route against a real Postgres (PGlite)
+cd apps/mobile && npm test                      # 371: screens, wallet and buy flows, asking, map, widgets, alerts
 ```
 
 On Windows, start the tests from a path with a capital drive letter (`C:\`), or Vitest loads itself twice.

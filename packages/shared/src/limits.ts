@@ -16,6 +16,13 @@ export const K_ANON = 3;
  */
 export const MIN_TRUST = 2;
 
+/**
+ * A new wallet whose first SOL came from an exchange counts a quarter. Together such wallets add at most this much
+ * to any place or token, so new wallets alone never light one up, however many there are.
+ */
+export const NEWCOMER_TRUST = 0.25;
+export const MAX_NEWCOMER_TRUST = 1;
+
 export class BuyLimitError extends Error {
   readonly code: 'invalid_amount' | 'over_cap';
 

@@ -68,6 +68,7 @@ describe('migrations', () => {
       'idx_sells_ts',
       'idx_trades_token',
       'idx_trades_wallet',
+      'idx_users_funder',
     ]);
   });
 

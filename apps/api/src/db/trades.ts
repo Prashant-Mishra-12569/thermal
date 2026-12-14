@@ -1,4 +1,5 @@
 import type { BuyEvent, NetBuy, NetSell, Tier } from '@thermal/shared';
+import { COUNTS } from './presence.js';
 import { storeSells } from './sells.js';
 import type { Db } from './types.js';
 
@@ -108,7 +109,7 @@ export async function listBuys(db: Db, since: number, presentSince: number): Pro
   const rows = await db.query<{ wallet: string; token_mint: string; block_ts: string | number }>(
     `SELECT t.wallet, t.token_mint, t.block_ts
      FROM trades t JOIN presence p ON p.wallet = t.wallet JOIN users u ON u.wallet = t.wallet
-     WHERE t.block_ts > $1 AND p.updated_at > $2 AND u.ghost = FALSE AND u.tier <> 'explorer'`,
+     WHERE t.block_ts > $1 AND p.updated_at > $2 AND u.ghost = FALSE AND ${COUNTS}`,
     [since, presentSince],
   );
   return rows.map((r) => ({ wallet: r.wallet, mint: r.token_mint, ts: Number(r.block_ts) }));

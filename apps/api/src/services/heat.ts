@@ -8,7 +8,7 @@ import {
   kFilterTokens,
   rankTokens,
   rollupCells,
-  tierWeight,
+  trustOf,
   windowSeconds,
   WSOL_MINT,
   type BuyEvent,
@@ -29,6 +29,7 @@ import { isInsideDisk, nestedBlocks, toBlocks, type Block, type Located } from '
 import { TtlCache } from '../lib/cache.js';
 import { HOLDING_MAX_AGE } from '../jobs/holdings.js';
 import type { MarketService, TokenDetails } from './market.js';
+import { collapse, renameEvents, renameHolders, renamePaid } from './people.js';
 
 const CACHE_MS = 60_000;
 const TOP_CACHE_MS = 5 * 60_000;
@@ -142,11 +143,11 @@ export function buildView(
   asOf: number,
   holders: Holders = new Map(),
 ): HeatView {
-  const trustOf = new Map(present.map((p) => [p.wallet, tierWeight(p.tier)]));
-  const people = toBlocks(present.map(({ wallet, cell }) => ({ wallet, cell, trust: trustOf.get(wallet) ?? 0 })));
+  const trustBy = new Map(present.map((p) => [p.wallet, trustOf(p)]));
+  const people = toBlocks(present.map(({ wallet, cell }) => ({ wallet, cell, trust: trustBy.get(wallet) ?? 0 })));
   // Buyers are grouped by the block they are counted in, so no area ever shows more buyers than people.
   const blockOf = new Map(
-    people.flatMap((b) => b.wallets.map((w) => [w, { cell: b.cell, trust: trustOf.get(w) ?? 0 }] as const)),
+    people.flatMap((b) => b.wallets.map((w) => [w, { cell: b.cell, trust: trustBy.get(w) ?? 0 }] as const)),
   );
   const buys = allBuys.filter((b) => blockOf.has(b.wallet));
   return {
@@ -253,7 +254,7 @@ function rankPlaceless(
   asOf: number,
 ): HotByWindow {
   // The same blocks as on the map, so comparing two windows never points at fewer than three wallets.
-  const standings = new Map(wallets.map((w) => [w.wallet, { cell: null, trust: tierWeight(w.tier) }]));
+  const standings = new Map(wallets.map((w) => [w.wallet, { cell: null, trust: trustOf(w) }]));
   const tokens = splitByToken(buys, standings, asOf);
   const rank = (window: HeatWindow) =>
     rankChosen({
@@ -383,7 +384,7 @@ export function buildCrowd(input: {
   asOf: number;
 }): Crowd {
   const { wallets, holders, paid, asOf } = input;
-  const standings = new Map(wallets.map((w) => [w.wallet, { cell: null, trust: tierWeight(w.tier) }]));
+  const standings = new Map(wallets.map((w) => [w.wallet, { cell: null, trust: trustOf(w) }]));
   const known = (events: readonly BuyEvent[]) => events.filter((e) => standings.has(e.wallet));
   const bought = splitByToken(known(input.buys), standings, asOf);
   const sold = splitByToken(known(input.sells), standings, asOf);
@@ -503,7 +504,7 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
     views.wrap('view', CACHE_MS, async () => {
       const { updatedAt, asOf, weekAgo } = clock();
       const presentSince = asOf - PRESENCE_TTL;
-      const [present, buys, sample, holders, sells, sampleSells, paid] = await Promise.all([
+      const [rows, rawBuys, sample, holders, rawSells, sampleSells, paid] = await Promise.all([
         listPresent(db, presentSince),
         listBuys(db, weekAgo, presentSince),
         loadSample(db, weekAgo),
@@ -512,13 +513,19 @@ export function createHeat({ db, market, now }: HeatDeps): HeatService {
         listSells(db, 'pulse_sells', weekAgo),
         loadPaid(db, weekAgo),
       ]);
+      // From here on, one person's wallets are one entry. The sample is left as it is.
+      const { present, rename } = collapse(rows);
+      const buys = renameEvents(rawBuys, rename);
+      const sells = renameEvents(rawSells, rename);
+      const ownHolders = renameHolders(holders, rename);
+      const ownPaid = renamePaid(paid, rename);
       const sampled = sample.wallets.map((wallet): ScopeWallet => ({ wallet, tier: 'seeker' }));
       return {
         crowds: {
-          community: buildCrowd({ wallets: present, buys, sells, holders, paid, asOf }),
+          community: buildCrowd({ wallets: present, buys, sells, holders: ownHolders, paid: ownPaid, asOf }),
           sample: buildCrowd({ wallets: sampled, buys: sample.buys, sells: sampleSells, holders, paid, asOf }),
         },
-        view: buildView(present, buys, asOf, holders),
+        view: buildView(present, buys, asOf, ownHolders),
         sample: buildSampleView(sample, asOf, holders),
         updatedAt,
         results: new Map(),

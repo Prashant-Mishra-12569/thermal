@@ -1,11 +1,11 @@
-import { K_ANON, MIN_TRUST } from '@thermal/shared';
+import { K_ANON, MIN_TRUST, totalTrust } from '@thermal/shared';
 import { cellToChildren, cellToParent, getResolution } from 'h3-js';
 
 /** Server side only. `cell` is the finest area this wallet may be shown in; null means "somewhere". */
 export interface Located {
   wallet: string;
   cell: string | null;
-  /** How hard this wallet is to fake: 1 for a Seeker owner, a half for others. */
+  /** How hard this person is to fake: 1 for a Seeker owner, a half for a trader, a quarter for a newcomer. */
   trust: number;
 }
 
@@ -17,9 +17,9 @@ export interface Block {
 
 const LEVELS = [7, 6, 5, 4] as const;
 
-/** Enough people to hide in, and not all of them cheap to make up. */
+/** Enough people to hide in, and not all of them cheap to make up. Newcomers alone are never enough. */
 const isEnough = (wallets: readonly string[], trust: ReadonlyMap<string, number>): boolean =>
-  wallets.length >= K_ANON && wallets.reduce((sum, w) => sum + (trust.get(w) ?? 0), 0) >= MIN_TRUST;
+  wallets.length >= K_ANON && totalTrust(wallets.map((w) => trust.get(w) ?? 0)) >= MIN_TRUST;
 
 /**
  * Splits wallets into blocks that do not overlap. Each cell with enough wallets is a block; the rest

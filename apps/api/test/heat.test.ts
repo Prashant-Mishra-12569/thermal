@@ -231,6 +231,60 @@ describe('GET /v1/heat', () => {
     expect(body.hot[0]).toMatchObject({ mint: BONK, buyers: 3 });
   });
 
+  it('counts new wallets funded from an exchange, but never lets them light a place alone', async () => {
+    const exchange = createWallet().address;
+    const fresh = { tier: 'explorer' as const, funderKind: 'exchange' as const };
+    // Ten new wallets, each funded by its own withdrawal: still not enough.
+    for (let i = 0; i < 10; i++) await people(1, HOME, [BONK], { ...fresh, funder: exchange });
+    expect((await near()).body).toEqual(EMPTY);
+    expect((await all()).body).toEqual(EMPTY);
+    // A Seeker owner makes it real, and every newcomer then counts as a person.
+    later();
+    await people(1, HOME, [BONK]);
+    const { body } = await near();
+    expect(body.people).toBe(11);
+    expect(body.hot[0]).toMatchObject({ mint: BONK, buyers: 11 });
+  });
+
+  it('never counts a new wallet with no exchange behind it', async () => {
+    await people(2, HOME, [BONK]);
+    await people(3, HOME, [BONK], { tier: 'explorer', funder: createWallet().address, funderKind: 'personal' });
+    await people(3, HOME, [BONK], { tier: 'explorer', funder: createWallet().address, funderKind: 'unclear' });
+    expect((await near()).body).toEqual(EMPTY);
+  });
+
+  it('counts wallets funded by one personal wallet as one person', async () => {
+    const me = createWallet().address;
+    // Ten trading wallets, all filled from one wallet: one person, however many there are.
+    await people(10, HOME, [BONK], { tier: 'wallet', funder: me, funderKind: 'personal' });
+    await people(1, HOME, [BONK]);
+    expect((await near()).body).toEqual(EMPTY);
+    later();
+    await people(1, HOME, [BONK]);
+    const { body } = await near();
+    expect(body.people).toBe(3);
+    expect(body.cells).toEqual([{ id: HOME, h: expect.any(Number), people: 3, buyers: 3 }]);
+    expect(body.hot[0]).toMatchObject({ mint: BONK, buyers: 3 });
+  });
+
+  it('counts a wallet that funded another as the same person', async () => {
+    const [first] = await people(1, HOME, [BONK]);
+    await people(1, HOME, [BONK], { funder: first, funderKind: 'unclear' });
+    await people(1, HOME, [BONK], { tier: 'wallet', funder: first, funderKind: 'exchange' });
+    expect((await near()).body).toEqual(EMPTY);
+    later();
+    await people(2, HOME, [BONK]);
+    expect((await near()).body.people).toBe(3);
+  });
+
+  it('keeps people funded from the same exchange apart', async () => {
+    const exchange = createWallet().address;
+    await people(3, HOME, [BONK], { funder: exchange, funderKind: 'exchange' });
+    const { body } = await near();
+    expect(body.people).toBe(3);
+    expect(body.hot[0]).toMatchObject({ buyers: 3 });
+  });
+
   it('gives a trend only with at least 6 buyers', async () => {
     await people(5, HOME, [BONK]);
     expect((await near()).body.hot[0]).toMatchObject({ buyers: 5, trend: null });

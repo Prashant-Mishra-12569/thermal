@@ -1,4 +1,5 @@
 import type { Tier } from '@thermal/shared';
+import type { FunderKind } from '../../src/services/people.js';
 import { checkIn } from '../../src/db/presence.js';
 import type { Db } from '../../src/db/types.js';
 import { createWallet } from './wallet.js';
@@ -12,6 +13,9 @@ export interface SeedUser {
   /** Unix seconds. */
   seenAt: number;
   cursor?: number | null;
+  /** Who sent the first SOL. */
+  funder?: string;
+  funderKind?: FunderKind;
 }
 
 /** Adds a user, and a check-in when a cell is given. Returns the wallet. */
@@ -21,6 +25,14 @@ export async function seedUser(db: Db, u: SeedUser): Promise<string> {
     'INSERT INTO users (wallet, tier, area_res, trade_cursor, last_active, created_at) VALUES ($1, $2, $3, $4, $5, $5)',
     [wallet, u.tier ?? 'seeker', u.areaRes ?? 7, u.cursor ?? null, u.seenAt],
   );
+  if (u.funder !== undefined || u.funderKind !== undefined) {
+    await db.query('UPDATE users SET funder = $2, funder_kind = $3, funding_checked_at = $4 WHERE wallet = $1', [
+      wallet,
+      u.funder ?? null,
+      u.funderKind ?? null,
+      u.seenAt,
+    ]);
+  }
   if (u.cell) await checkIn(db, wallet, u.cell, u.seenAt);
   // Set after the check-in, so a test can have a ghost whose presence row still exists.
   if (u.ghost) await db.query('UPDATE users SET ghost = TRUE WHERE wallet = $1', [wallet]);

@@ -1,4 +1,5 @@
 import { COPY } from './copy';
+import { MAX_NEWCOMER_TRUST, NEWCOMER_TRUST } from './limits';
 import { compareText } from './parse';
 
 export type Tier = 'seeker' | 'wallet' | 'explorer';
@@ -15,6 +16,8 @@ export interface ScopeWallet {
   wallet: string;
   tier: Tier;
   ghost?: boolean;
+  /** How hard this person is to fake, 0 to 1. Without it, the tier decides. */
+  trust?: number;
 }
 
 export interface PresentWallet extends ScopeWallet {
@@ -62,6 +65,30 @@ export function tierWeight(tier: Tier): number {
   return TIER_WEIGHT[tier];
 }
 
+/**
+ * How hard one wallet is to fake: the best check it passes, never a sum. A Seeker Genesis Token 1, a real trading
+ * history 0.5, a first SOL from an exchange 0.25, else 0.
+ */
+export function trustScore(tier: Tier, fundedByExchange: boolean): number {
+  return Math.max(tierWeight(tier), fundedByExchange ? NEWCOMER_TRUST : 0);
+}
+
+/** A wallet that counts, but less than one with a trading history. */
+export function isNewcomer(trust: number): boolean {
+  return trust > 0 && trust < TIER_WEIGHT.wallet;
+}
+
+export function trustOf(w: Pick<ScopeWallet, 'tier' | 'trust'>): number {
+  return w.trust ?? tierWeight(w.tier);
+}
+
+/** Sum of trust where newcomers together add at most MAX_NEWCOMER_TRUST. Same total whatever the input order. */
+export function totalTrust(values: Iterable<number>): number {
+  const all = [...values].filter((v) => Number.isFinite(v) && v > 0);
+  const newcomers = Math.min(MAX_NEWCOMER_TRUST, stableSum(all.filter(isNewcomer)));
+  return stableSum(all.filter((v) => !isNewcomer(v))) + newcomers;
+}
+
 /** exp(-age/τ). A slightly future timestamp counts as age 0. */
 export function recency(ageSec: number, window: HeatWindow): number {
   return Math.exp(-Math.max(0, ageSec) / TAU_SECONDS[window]);
@@ -69,7 +96,7 @@ export function recency(ageSec: number, window: HeatWindow): number {
 
 /** Not a ghost, and in a tier that counts. */
 export function isCounted(w: ScopeWallet): boolean {
-  return w.ghost !== true && tierWeight(w.tier) > 0;
+  return w.ghost !== true && trustOf(w) > 0;
 }
 
 /** Same total whatever the input order. */
@@ -117,7 +144,7 @@ export function computeCellHeat(input: {
   return groupCells(
     present.filter(isCounted).map((p) => {
       const ts = lastBuy.get(p.wallet);
-      const heat = ts === undefined ? 0 : tierWeight(p.tier) * recency(now - ts, window);
+      const heat = ts === undefined ? 0 : trustOf(p) * recency(now - ts, window);
       return { cell: p.cell, member: { wallet: p.wallet, heat } };
     }),
   );
@@ -159,7 +186,7 @@ export function rankTokens(input: {
 }): TokenGroup[] {
   const { wallets, buys, window, now } = input;
   const weights = new Map(
-    wallets.filter(isCounted).map((w) => [w.wallet, tierWeight(w.tier)] as const),
+    wallets.filter(isCounted).map((w) => [w.wallet, trustOf(w)] as const),
   );
   const middle = now - WINDOW_SECONDS[window] / 2;
 
@@ -176,7 +203,7 @@ export function rankTokens(input: {
     .map(([mint, t]) => ({
       mint,
       wallets: [...t.all].sort(compareText),
-      weight: stableSum([...t.all].map((w) => weights.get(w) ?? 0)),
+      weight: totalTrust([...t.all].map((w) => weights.get(w) ?? 0)),
       trend: trendLabel(t.first.size, t.last.size),
     }))
     .sort(

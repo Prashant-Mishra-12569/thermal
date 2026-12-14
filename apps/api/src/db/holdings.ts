@@ -1,4 +1,5 @@
 import { K_ANON } from '@thermal/shared';
+import { COUNTS } from './presence.js';
 import type { Db } from './types.js';
 
 /** Below this share of what was bought, the wallet has let go of it. The rest is often dust. */
@@ -13,7 +14,7 @@ const ALL_SELLS = `
 /** Every buy of the last week, by people on Thermal and by the sample. $1 is the time a week ago. */
 const ALL_BUYS = `
   SELECT t.wallet, t.token_mint, t.amount, 0 AS sampled FROM trades t JOIN users u ON u.wallet = t.wallet
-    WHERE t.block_ts > $1 AND u.ghost = FALSE AND u.tier <> 'explorer'
+    WHERE t.block_ts > $1 AND u.ghost = FALSE AND ${COUNTS}
   UNION ALL
   SELECT t.wallet, t.token_mint, t.amount, 1 AS sampled FROM pulse_trades t WHERE t.block_ts > $1`;
 

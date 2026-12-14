@@ -6,6 +6,7 @@ import { migrate } from './db/migrate.js';
 import { createPostgresDb } from './db/postgres.js';
 import type { Db } from './db/types.js';
 import { loadDotEnv } from './env.js';
+import { createFundingJob, FUNDING_EVERY_MS } from './jobs/funding.js';
 import { createHoldings, HOLDINGS_EVERY_MS } from './jobs/holdings.js';
 import { createIngestor, INGEST_EVERY_MS } from './jobs/ingest.js';
 import { createPulse, PULSE_EVERY_MS } from './jobs/pulse.js';
@@ -15,6 +16,7 @@ import { TtlCache } from './lib/cache.js';
 import { consoleLogger as log, errorFields } from './lib/logger.js';
 import { createChain } from './services/chain.js';
 import { createCoinGecko } from './services/coingecko.js';
+import { createFunding } from './services/funding.js';
 import { createHolders } from './services/holders.js';
 import { createJupiter } from './services/jupiter.js';
 import { createMarket } from './services/market.js';
@@ -42,6 +44,11 @@ const pulse =
         secret: config.JWT_SECRET,
       })
     : undefined;
+/** Who sent each wallet its first SOL, so one person's many wallets count once. */
+const fundingJob =
+  db && config.HELIUS_RPC_URL
+    ? createFundingJob({ db, funding: createFunding({ rpcUrl: config.HELIUS_RPC_URL, logger: log }), logger: log })
+    : undefined;
 const holdings = db && config.COINGECKO_API_KEY ? createHoldings({ db, coingecko, logger: log }) : undefined;
 /** CoinGecko needs a moment to list a new trade, and reads end at the last full minute. */
 const READ_AFTER_BUY_MS = 2 * 60_000;
@@ -59,7 +66,10 @@ const app = createApp({
   },
   jwtSecret: config.JWT_SECRET,
   appDomain: config.APP_DOMAIN,
-  onSignIn: (wallet) => ingestor?.ingest(wallet),
+  onSignIn: (wallet) => {
+    void fundingJob?.check(wallet);
+    return ingestor?.ingest(wallet);
+  },
   onCheckIn: (wallet) => ingestor?.catchUp(wallet),
   onBuy: (wallet) => {
     const read = () => void ingestor?.catchUp(wallet).catch((err: unknown) => log.error('read after buy failed', errorFields(err)));
@@ -90,6 +100,7 @@ if (db) {
 }
 // Also at start, so a deploy does not leave a gap.
 if (ingestor) scheduler.register('ingest', INGEST_EVERY_MS, () => ingestor.run(), { runOnStart: true });
+if (fundingJob) scheduler.register('funding', FUNDING_EVERY_MS, () => fundingJob.run(), { runOnStart: true });
 if (holdings) scheduler.register('holdings', HOLDINGS_EVERY_MS, () => holdings.run(), { runOnStart: true });
 // The first fill takes over half an hour, so the job is often still running when its next turn comes. That is fine.
 if (pulse) {

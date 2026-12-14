@@ -23,6 +23,18 @@ describe('toBlocks', () => {
     expect(shape(Array.from({ length: 1000 }, (_, i) => ({ wallet: `w${i}`, cell: HOME, trust: 0 })))).toEqual([]);
   });
 
+  it('never lets newcomers alone make a block, however many', () => {
+    const fresh = (...wallets: string[]) => at(HOME, ...wallets).map((p) => ({ ...p, trust: 0.25 }));
+    const ten = 'abcdefghij'.split('');
+    expect(shape(fresh(...ten))).toEqual([]);
+    // With one Seeker owner, or two traders, they do.
+    expect(shape([...fresh('a', 'b', 'c', 'd'), ...at(HOME, 's')])).toEqual([[HOME, 'abcds']]);
+    expect(shape([...fresh('a', 'b', 'c'), ...at(HOME, 's')])).toEqual([]);
+    const traders = at(HOME, 't', 'u').map((p) => ({ ...p, trust: 0.5 }));
+    expect(shape([...fresh('a', 'b', 'c', 'd'), ...traders])).toEqual([[HOME, 'abcdtu']]);
+    expect(shape([...fresh(...ten), ...traders.slice(0, 1)])).toEqual([]);
+  });
+
   it('lets them count in a larger cell, where there are more people', () => {
     const cheap = at(HOME, 'a', 'b', 'c').map((p) => ({ ...p, trust: 0.5 }));
     expect(shape([...cheap, ...at(inParent[0]!, 'd')])).toEqual([[parent, 'abcd']]);

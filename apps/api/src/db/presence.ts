@@ -1,5 +1,6 @@
 import type { Tier } from '@thermal/shared';
 import { parentCells } from '../lib/cell.js';
+import type { FunderKind } from '../services/people.js';
 import type { Db } from './types.js';
 
 /**
@@ -23,20 +24,42 @@ export async function checkIn(db: Db, wallet: string, cell: string, nowSec: numb
   return rows.length > 0;
 }
 
+/** A wallet that counts: a Seeker owner, a trader, or a newcomer whose first SOL came from an exchange. */
+export const COUNTS = `(u.tier <> 'explorer' OR u.funder_kind = 'exchange')`;
+
 export interface PresentRow {
-  [column: string]: unknown;
   wallet: string;
   tier: Tier;
   /** Resolution 7, or 6 for users who chose the larger area. */
   cell: string;
+  /** Unix seconds. */
+  updatedAt: number;
+  funder: string | null;
+  funderKind: FunderKind | null;
 }
 
-/** Everyone who counts: checked in after `since`, not a ghost, not an explorer. */
+/** Everyone who counts: checked in after `since`, not a ghost, and passing at least one check. */
 export async function listPresent(db: Db, since: number): Promise<PresentRow[]> {
-  return db.query<PresentRow>(
-    `SELECT p.wallet, u.tier, CASE WHEN u.area_res = 6 THEN p.h3_r6 ELSE p.h3_r7 END AS cell
+  const rows = await db.query<{
+    wallet: string;
+    tier: Tier;
+    cell: string;
+    updated_at: string | number;
+    funder: string | null;
+    funder_kind: FunderKind | null;
+  }>(
+    `SELECT p.wallet, u.tier, CASE WHEN u.area_res = 6 THEN p.h3_r6 ELSE p.h3_r7 END AS cell, p.updated_at,
+       u.funder, u.funder_kind
      FROM presence p JOIN users u ON u.wallet = p.wallet
-     WHERE p.updated_at > $1 AND u.ghost = FALSE AND u.tier <> 'explorer'`,
+     WHERE p.updated_at > $1 AND u.ghost = FALSE AND ${COUNTS}`,
     [since],
   );
+  return rows.map((r) => ({
+    wallet: r.wallet,
+    tier: r.tier,
+    cell: r.cell,
+    updatedAt: Number(r.updated_at),
+    funder: r.funder,
+    funderKind: r.funder_kind,
+  }));
 }
