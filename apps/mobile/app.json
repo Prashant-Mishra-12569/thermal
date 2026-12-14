@@ -2,7 +2,7 @@
   "expo": {
     "name": "Thermal",
     "slug": "thermal",
-    "version": "1.1.2",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "thermal",
@@ -59,7 +59,7 @@
           "category": ["BROWSABLE", "DEFAULT"]
         }
       ],
-      "versionCode": 4,
+      "versionCode": 5,
       "permissions": ["ACCESS_COARSE_LOCATION", "CAMERA", "VIBRATE"]
     },
     "web": {
